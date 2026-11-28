@@ -1097,6 +1097,105 @@ val ZigbeeIntegrationAdapterTest by testSuite(
             }
         }
     }
+
+    test(name = "Receiving a previously undiscovered capability should discover the entity again") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(light())
+
+                client.receive(
+                    topic = "zigbee2mqtt/light.kitchen",
+                    payload = """{"state": "ON"}""",
+                )
+
+                expectThat(awaitItem())
+                    .isA<EntityDiscovered>()
+                    .get(EntityDiscovered::state)
+                    .isA<Light.State.Known>()
+                    .with(Light.State.Known::onOff) {
+                        isA<Capability.Required<OnOff>>()
+                    }
+                    .with(Light.State.Known::brightness) {
+                        isA<Capability.Unsupported>()
+                    }
+
+                query.register(
+                    entity(
+                        state = Light.State.Known(
+                            onOff = required(OnOff(current = true)),
+                            brightness = optional(null),
+                        ),
+                    ),
+                )
+
+                client.receive(
+                    topic = "zigbee2mqtt/light.kitchen",
+                    payload = """{"brightness": 127}""",
+                )
+
+                expectThat(awaitItem())
+                    .isA<EntityDiscovered>()
+                    .get(EntityDiscovered::state)
+                    .isA<Light.State.Known>()
+                    .with(Light.State.Known::onOff) {
+                        isA<Capability.Required<OnOff>>()
+                    }
+                    .with(Light.State.Known::brightness) {
+                        isA<Capability.Available<Brightness>>()
+                    }
+
+                runCurrent()
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Discovering a new capability should include updated values of existing capabilities") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(
+                    entity = entity(
+                        state = Light.State.Known(
+                            onOff = required(OnOff(current = true)),
+                            brightness = optional(null),
+                        ),
+                    ),
+                )
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(light())
+
+                client.receive(
+                    topic = "zigbee2mqtt/light.kitchen",
+                    payload = """
+                        {
+                            "state": "OFF",
+                            "brightness": 127
+                        }
+                    """.trimIndent(),
+                )
+
+                expectThat(awaitItem())
+                    .isA<EntityDiscovered>()
+                    .get(EntityDiscovered::state)
+                    .isA<Light.State.Known>()
+                    .with(Light.State.Known::onOff) {
+                        isA<Capability.Required<OnOff>>()
+                    }
+                    .with(Light.State.Known::brightness) {
+                        isA<Capability.Available<Brightness>>()
+                    }
+
+                runCurrent()
+                expectNoEvents()
+            }
+        }
+    }
 }
 
 private val identifier =
