@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 @Serializable
 internal sealed interface GenericZigbeeDeviceCapability : ZigbeeDeviceCapability {
     @SerialName("access")
-    val access: Int
+    val access: ZigbeeCapabilityAccess
 
     @SerialName("name")
     val name: String
@@ -21,7 +21,7 @@ internal sealed interface GenericZigbeeDeviceCapability : ZigbeeDeviceCapability
     @Serializable
     data class Binary(
         @SerialName("access")
-        override val access: Int,
+        override val access: ZigbeeCapabilityAccess,
         @SerialName("name")
         override val name: String,
         @SerialName("label")
@@ -42,7 +42,7 @@ internal sealed interface GenericZigbeeDeviceCapability : ZigbeeDeviceCapability
     @Serializable
     data class Numeric(
         @SerialName("access")
-        override val access: Int,
+        override val access: ZigbeeCapabilityAccess,
         @SerialName("name")
         override val name: String,
         @SerialName("label")
@@ -65,7 +65,7 @@ internal sealed interface GenericZigbeeDeviceCapability : ZigbeeDeviceCapability
     @Serializable
     data class Default(
         @SerialName("access")
-        override val access: Int,
+        override val access: ZigbeeCapabilityAccess,
         @SerialName("name")
         override val name: String,
         @SerialName("label")

@@ -8,13 +8,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
+import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.ZigbeeBrightnessMapper
 
 val ZigbeeBrightnessMapperTest by testSuite(
     name = "Zigbee brightness mapper tests",
 ) {
     val capability = GenericZigbeeDeviceCapability.Numeric(
-        access = 7,
+        access = ZigbeeCapabilityAccess(7),
         name = "brightness",
         property = "brightness",
         valueMin = 0.0,
