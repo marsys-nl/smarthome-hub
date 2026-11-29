@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class CompositeZigbeeDeviceCapability(
     @SerialName("access")
-    val access: Int? = null,
+    val access: ZigbeeCapabilityAccess? = null,
     @SerialName("name")
     val name: String? = null,
     @SerialName("label")

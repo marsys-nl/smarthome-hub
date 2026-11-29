@@ -36,7 +36,7 @@ val ZigbeeDeviceCapabilitySerializerTest by testSuite(
         expectThat(capability)
             .isEqualTo(
                 GenericZigbeeDeviceCapability.Binary(
-                    access = 1,
+                    access = ZigbeeCapabilityAccess(1),
                     name = "smoke",
                     label = "Smoke",
                     property = "smoke",
@@ -77,14 +77,14 @@ val ZigbeeDeviceCapabilitySerializerTest by testSuite(
                     type = "light",
                     features = listOf(
                         GenericZigbeeDeviceCapability.Binary(
-                            access = 7,
+                            access = ZigbeeCapabilityAccess(7),
                             name = "state",
                             property = "state",
                             valueOn = JsonPrimitive("ON"),
                             valueOff = JsonPrimitive("OFF"),
                         ),
                         GenericZigbeeDeviceCapability.Numeric(
-                            access = 7,
+                            access = ZigbeeCapabilityAccess(7),
                             name = "brightness",
                             property = "brightness",
                         ),
@@ -171,12 +171,12 @@ val ZigbeeDeviceCapabilitySerializerTest by testSuite(
                                 GenericZigbeeDeviceCapability.Numeric(
                                     name = "x",
                                     property = "x",
-                                    access = 7,
+                                    access = ZigbeeCapabilityAccess(7),
                                 ),
                                 GenericZigbeeDeviceCapability.Numeric(
                                     name = "y",
                                     property = "y",
-                                    access = 7,
+                                    access = ZigbeeCapabilityAccess(7),
                                 ),
                             ),
                         ),
@@ -222,14 +222,14 @@ val ZigbeeDeviceCapabilitySerializerTest by testSuite(
                             GenericZigbeeDeviceCapability.Binary(
                                 name = "state",
                                 property = "state",
-                                access = 7,
+                                access = ZigbeeCapabilityAccess(7),
                             ),
                         ),
                     ),
                     GenericZigbeeDeviceCapability.Numeric(
                         name = "power",
                         property = "power",
-                        access = 5,
+                        access = ZigbeeCapabilityAccess(5),
                         unit = "W",
                     ),
                 ),

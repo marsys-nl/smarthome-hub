@@ -6,6 +6,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.assertions.contains
 import dev.nmarsman.expect.assertions.containsExactly
+import dev.nmarsman.expect.assertions.hasSize
 import dev.nmarsman.expect.assertions.isA
 import dev.nmarsman.expect.assertions.isEqualTo
 import kotlinx.coroutines.CompletableDeferred
@@ -30,6 +31,7 @@ import network.marsys.smarthome.domain.entity.System
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.domain.unit.percent
+import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
@@ -681,7 +683,7 @@ val ZigbeeIntegrationAdapterTest by testSuite(
         }
     }
 
-    test(name = "Receiving state for an already discovered entity should not discover the entity again") {
+    test(name = "Receiving changed state for a discovered entity should publish capability updates") {
         runTest {
             val query = FakeEntityQuery().apply {
                 register(
@@ -706,6 +708,25 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                         }
                     """.trimIndent(),
                 )
+
+                val events = listOf(awaitItem(), awaitItem())
+
+                expectThat(events)
+                    .hasSize(2)
+                    .contains(
+                        listOf(
+                            CapabilityUpdated(
+                                identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                                capability = OnOff(current = false),
+                                occurredAt = instant,
+                            ),
+                            CapabilityUpdated(
+                                identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                                capability = Brightness(current = 100.0.percent),
+                                occurredAt = instant,
+                            ),
+                        ),
+                    )
 
                 runCurrent()
                 expectNoEvents()

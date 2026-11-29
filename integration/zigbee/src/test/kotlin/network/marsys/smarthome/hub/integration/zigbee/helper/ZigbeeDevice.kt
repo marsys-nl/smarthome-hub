@@ -6,25 +6,26 @@ import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
+import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceDefinition
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
 
 internal val power = GenericZigbeeDeviceCapability.Numeric(
-    access = 5,
+    access = ZigbeeCapabilityAccess(5),
     name = "power",
     property = "power",
 )
 
 internal val linkQuality = GenericZigbeeDeviceCapability.Numeric(
-    access = 1,
+    access = ZigbeeCapabilityAccess(1),
     name = "linkquality",
     property = "linkquality",
 )
 
 internal val onOff = GenericZigbeeDeviceCapability.Binary(
-    access = 7,
+    access = ZigbeeCapabilityAccess(7),
     name = "state",
     property = "state",
     valueOn = JsonPrimitive("ON"),
@@ -33,7 +34,7 @@ internal val onOff = GenericZigbeeDeviceCapability.Binary(
 )
 
 internal val brightness = GenericZigbeeDeviceCapability.Numeric(
-    access = 7,
+    access = ZigbeeCapabilityAccess(7),
     name = "brightness",
     property = "brightness",
     valueMin = 0.0,
