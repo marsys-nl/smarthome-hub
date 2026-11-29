@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThrows
 import dev.nmarsman.expect.assertions.hasCause
 import dev.nmarsman.expect.assertions.hasMessage
+import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import network.marsys.smarthome.hub.infrastructure.mqtt.internal.helper.withDisconnectedClient
 import org.eclipse.paho.mqttv5.common.MqttException
 

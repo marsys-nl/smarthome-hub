@@ -49,6 +49,7 @@ internal val light = CompositeZigbeeDeviceCapability(
 internal fun device(
     ieeeAddress: String = "0x943469fffeb3c843",
     friendlyName: String = "test-device",
+    state: ZigbeeInterviewState = ZigbeeInterviewState.SUCCESSFUL,
     exposes: List<ZigbeeDeviceCapability> = emptyList(),
 ): ZigbeeDevice = ZigbeeDevice(
     ieeeAddress = ieeeAddress,
@@ -62,7 +63,7 @@ internal fun device(
         description = "Test device",
         exposes = exposes,
     ),
-    interviewState = ZigbeeInterviewState.SUCCESSFUL,
+    interviewState = state,
 )
 
 internal fun light(

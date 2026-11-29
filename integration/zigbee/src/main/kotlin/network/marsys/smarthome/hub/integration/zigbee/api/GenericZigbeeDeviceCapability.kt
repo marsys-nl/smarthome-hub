@@ -5,18 +5,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
-internal sealed interface GenericZigbeeDeviceCapability : ZigbeeDeviceCapability {
-    @SerialName("access")
-    val access: ZigbeeCapabilityAccess
-
-    @SerialName("name")
-    val name: String
-
+internal sealed interface GenericZigbeeDeviceCapability : AddressableZigbeeDeviceCapability {
     @SerialName("label")
     val label: String?
-
-    @SerialName("property")
-    val property: String
 
     @Serializable
     data class Binary(

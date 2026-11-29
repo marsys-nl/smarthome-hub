@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import network.marsys.smarthome.hub.infrastructure.mqtt.ConnectionState
+import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
