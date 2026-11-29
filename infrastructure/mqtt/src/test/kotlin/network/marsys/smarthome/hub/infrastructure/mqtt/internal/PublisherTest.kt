@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import network.marsys.smarthome.hub.infrastructure.mqtt.ConnectionState
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
+import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds

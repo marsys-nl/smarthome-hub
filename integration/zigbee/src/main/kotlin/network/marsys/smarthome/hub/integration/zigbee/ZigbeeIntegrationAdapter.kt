@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromStream
 import network.marsys.smarthome.domain.TranslationKey
 import network.marsys.smarthome.domain.entity.Entity
@@ -30,6 +31,7 @@ import network.marsys.smarthome.hub.feature.integration.application.ports.outbou
 import network.marsys.smarthome.hub.feature.integration.domain.Integration
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
 import network.marsys.smarthome.hub.infrastructure.mqtt.MqttClient
+import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import network.marsys.smarthome.hub.integration.zigbee.ZigbeeIntegrationAdapter.Companion.BASE_TOPIC
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
@@ -38,6 +40,7 @@ import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceStat
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeEntityRecognizer
 import network.marsys.smarthome.hub.integration.zigbee.internal.handler.stateHandlerFor
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeLightStateMapper
+import network.marsys.smarthome.hub.integration.zigbee.internal.stateRequestPayload
 import kotlin.time.Clock
 
 class ZigbeeIntegrationAdapter(
@@ -70,11 +73,11 @@ class ZigbeeIntegrationAdapter(
         scope = scope,
         initialStatus = Integration.Status.Stopped,
         onStart = {
-            deviceRegistry.reconcile(snapshot = emptyList())
+            deviceRegistry.clear()
             deviceStateRegistry.clear()
 
             launch {
-                client.subscribe("zigbee2mqtt/#")
+                client.subscribe("$BASE_TOPIC/#")
                     .collect { process(it) }
             }
         },
@@ -112,6 +115,7 @@ class ZigbeeIntegrationAdapter(
             return
         }
 
+        val requests = stateRequestsFor(devices = devices)
         val changes = deviceRegistry.reconcile(snapshot = devices)
 
         changes.removed.forEach { device ->
@@ -122,6 +126,10 @@ class ZigbeeIntegrationAdapter(
             provisionedEventFor(device = device)?.let { event ->
                 publisher.publish(event = event)
             }
+        }
+
+        requests.forEach { request ->
+            requestDeviceState(request = request)
         }
     }
 
@@ -143,14 +151,14 @@ class ZigbeeIntegrationAdapter(
     }
 
     private suspend fun processDeviceState(device: ZigbeeDevice, state: ZigbeeDeviceState) {
-        val state = deviceStateRegistry.update(
+        val updated = deviceStateRegistry.update(
             ieeeAddress = device.ieeeAddress,
             state = state,
         )
 
         val result = compareState(
             device = device,
-            state = state,
+            state = updated,
         ) ?: return
 
         val identifier = entityIdentifierOf(device)
@@ -182,6 +190,24 @@ class ZigbeeIntegrationAdapter(
             is EntityStateComparator.Result.Unchanged -> Unit
         }
     }
+
+    private fun stateRequestsFor(
+        devices: List<ZigbeeDevice>,
+    ): List<DeviceStateRequest> =
+        devices.mapNotNull { device ->
+            val previous = deviceRegistry.findByIeeeAddress(
+                ieeeAddress = device.ieeeAddress,
+            )
+
+            val payload = device.stateRequestPayload(
+                previous = previous,
+            ) ?: return@mapNotNull null
+
+            DeviceStateRequest(
+                device = device,
+                payload = payload,
+            )
+        }
 
     private fun entityIdentifierOf(device: ZigbeeDevice): EntityIdentifier =
         EntityIdentifier("zigbee.${device.ieeeAddress.lowercase()}")
@@ -239,6 +265,26 @@ class ZigbeeIntegrationAdapter(
             state = state,
         )
     }
+
+    private suspend fun requestDeviceState(request: DeviceStateRequest) {
+        val topic = "$BASE_TOPIC/${request.device.friendlyName}/get"
+
+        try {
+            client.publish(
+                topic = topic,
+                payload = request.payload.toString().encodeToByteArray(),
+            )
+        } catch (exception: PublishException) {
+            logger.warn(exception) {
+                "Failed to request state for Zigbee device '${request.device.ieeeAddress}'."
+            }
+        }
+    }
+
+    private data class DeviceStateRequest(
+        val device: ZigbeeDevice,
+        val payload: JsonObject,
+    )
 
     companion object {
         internal const val BASE_TOPIC = "zigbee2mqtt"

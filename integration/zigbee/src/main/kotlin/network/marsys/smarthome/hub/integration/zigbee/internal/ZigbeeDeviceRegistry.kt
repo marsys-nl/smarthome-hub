@@ -5,6 +5,10 @@ import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
 internal class ZigbeeDeviceRegistry {
     private val devices = mutableMapOf<String, ZigbeeDevice>()
 
+    fun clear() {
+        devices.clear()
+    }
+
     fun reconcile(snapshot: List<ZigbeeDevice>): ZigbeeDeviceChanges {
         val current = snapshot.associateBy { it.ieeeAddress }
 

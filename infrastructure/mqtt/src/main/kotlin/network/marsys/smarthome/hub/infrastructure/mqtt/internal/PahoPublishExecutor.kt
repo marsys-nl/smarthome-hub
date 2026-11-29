@@ -1,5 +1,6 @@
 package network.marsys.smarthome.hub.infrastructure.mqtt.internal
 
+import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import org.eclipse.paho.mqttv5.client.IMqttAsyncClient
 import org.eclipse.paho.mqttv5.common.MqttException
 

@@ -8,7 +8,10 @@ import dev.nmarsman.expect.assertions.contains
 import dev.nmarsman.expect.assertions.containsExactly
 import dev.nmarsman.expect.assertions.hasSize
 import dev.nmarsman.expect.assertions.isA
+import dev.nmarsman.expect.assertions.isEmpty
 import dev.nmarsman.expect.assertions.isEqualTo
+import dev.nmarsman.expect.assertions.map
+import dev.nmarsman.expect.assertions.single
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -17,6 +20,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import network.marsys.smarthome.domain.TranslationKey
 import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.capability.Capability
@@ -37,6 +43,8 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisione
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
+import network.marsys.smarthome.hub.infrastructure.mqtt.Message
+import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeMqttClient
 import network.marsys.smarthome.hub.integration.zigbee.helper.entity
 import kotlin.time.Clock
@@ -358,8 +366,10 @@ val ZigbeeIntegrationAdapterTest by testSuite(
             withZigbeeIntegrationAdapter { client, adapter ->
                 adapter.restart()
 
-                expectThat(client.subscription.await())
-                    .containsExactly("zigbee2mqtt/#")
+                client.subscription.await()
+
+//                expectThat()
+//                    .containsExactly("zigbee2mqtt/#")
 
                 client.receive(light())
 
@@ -1217,6 +1227,362 @@ val ZigbeeIntegrationAdapterTest by testSuite(
             }
         }
     }
+
+    test(name = "Receiving a new device should request its readable state") {
+        runTest {
+            withZigbeeIntegrationAdapter { client, _ ->
+                client.receive(light())
+
+                expectThat(awaitItem())
+                    .isA<EntityProvisioned>()
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+                    .with(Message::topic) {
+                        isEqualTo("zigbee2mqtt/light.kitchen/get")
+                    }
+                    .with(Message::payload) {
+                        get { Json.parseToJsonElement(string = decodeToString()) }
+                            .isEqualTo(
+                                buildJsonObject {
+                                    put("state", "")
+                                    put("brightness", "")
+                                },
+                            )
+                    }
+
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Receiving an already provisioned device should still request its state") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(light())
+
+                runCurrent()
+
+                expectNoEvents()
+
+                expectThat(client.published)
+                    .single()
+                    .get(Message::topic)
+                    .isEqualTo("zigbee2mqtt/light.kitchen/get")
+            }
+        }
+    }
+
+    test(name = "Receiving an already discovered device should still request its state") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(
+                    entity(
+                        state = Light.State.Known(
+                            onOff = required(OnOff(current = true)),
+                            brightness = optional(
+                                Brightness(current = 50.0.percent),
+                            ),
+                        ),
+                    ),
+                )
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(light())
+
+                runCurrent()
+
+                expectNoEvents()
+
+                expectThat(client.published)
+                    .single()
+                    .get(Message::topic)
+                    .isEqualTo("zigbee2mqtt/light.kitchen/get")
+            }
+        }
+    }
+
+    test(name = "Receiving multiple devices should request state independently of entity recognition") {
+        runTest {
+            withZigbeeIntegrationAdapter { client, _ ->
+                client.receive(
+                    devices = arrayOf(
+                        light(),
+                        thermostat(),
+                    ),
+                )
+
+                expectThat(awaitItem())
+                    .isA<EntityProvisioned>()
+
+                runCurrent()
+
+                expectNoEvents()
+
+                expectThat(client.published)
+                    .hasSize(2)
+                    .map { it.topic }
+                    .contains(
+                        "zigbee2mqtt/light.kitchen/get",
+                        "zigbee2mqtt/thermostat.office/get",
+                    )
+            }
+        }
+    }
+
+    testSuite(name = "Receiving devices that cannot be initialized") {
+        val scenarios = mapOf(
+            "unsupported device" to light(
+                supported = false,
+            ),
+            "disabled device" to light(
+                disabled = true,
+            ),
+            "unsuccessfully interviewed device" to light(
+                state = ZigbeeInterviewState.FAILED,
+            ),
+        )
+
+        scenarios.forEach { (name, device) ->
+            test(name = "Receiving an $name should not request its state") {
+                runTest {
+                    withZigbeeIntegrationAdapter { client, _ ->
+                        client.receive(device)
+
+                        runCurrent()
+
+                        expectNoEvents()
+
+                        expectThat(client.published)
+                            .isEmpty()
+                    }
+                }
+            }
+        }
+    }
+
+    test(name = "Receiving a device without readable properties should not request its state") {
+        runTest {
+            withZigbeeIntegrationAdapter { client, _ ->
+                client.receive(
+                    light(
+                        stateAccess = 3,
+                        brightnessAccess = 3,
+                    ),
+                )
+
+                expectThat(awaitItem())
+                    .isA<EntityProvisioned>()
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .isEmpty()
+
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Receiving an identical snapshot should not request device state again") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                val device = light()
+
+                client.receive(device)
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                client.receive(device)
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Receiving a previously removed device should request its state again") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(light())
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                client.receive()
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                client.receive(light())
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .hasSize(2)
+
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Restarting the integration should request device state after receiving a new snapshot") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, adapter ->
+                client.receive(light())
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                adapter.restart()
+
+                expectThat(client.subscription.await())
+                    .containsExactly("zigbee2mqtt/#")
+
+                expectThat(client.published)
+                    .single()
+
+                client.receive(light())
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .hasSize(2)
+
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Receiving a device with newly readable properties should request its state again") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(
+                    light(brightnessAccess = 3),
+                )
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                client.receive(
+                    light(brightnessAccess = 7),
+                )
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .hasSize(2)
+
+                expectThat(
+                    subject = Json.parseToJsonElement(
+                        string = client.published.last()
+                            .payload.decodeToString(),
+                    ),
+                ).isEqualTo(
+                    buildJsonObject {
+                        put("state", "")
+                        put("brightness", "")
+                    },
+                )
+
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Enabling a registered device should request its state") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(light(disabled = true))
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .isEmpty()
+
+                client.receive(light(disabled = false))
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Renaming a registered device should not request its state again") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.receive(
+                    light(friendlyName = "light.kitchen"),
+                )
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                client.receive(
+                    light(friendlyName = "light.living-room"),
+                )
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .single()
+
+                expectNoEvents()
+            }
+        }
+    }
 }
 
 private val identifier =
@@ -1262,13 +1628,16 @@ private fun light(
     friendlyName: String = "light.kitchen",
     supported: Boolean = true,
     disabled: Boolean = false,
+    stateAccess: Int = 7,
+    brightnessAccess: Int = 7,
+    state: ZigbeeInterviewState = ZigbeeInterviewState.SUCCESSFUL,
 ): String = """
     {
         "ieee_address": "$ieeeAddress",
         "friendly_name": "$friendlyName",
         "supported": $supported,
         "disabled": $disabled,
-        "interview_state": "SUCCESSFUL",
+        "interview_state": "$state",
         "definition": {
             "model": "ROB_200-011-0",
             "vendor": "ROBB",
@@ -1281,7 +1650,7 @@ private fun light(
                             "type": "binary",
                             "name": "state",
                             "property": "state",
-                            "access": 7,
+                            "access": $stateAccess,
                             "value_on": "ON",
                             "value_off": "OFF"
                         },
@@ -1289,7 +1658,7 @@ private fun light(
                             "type": "numeric",
                             "name": "brightness",
                             "property": "brightness",
-                            "access": 7,
+                            "access": $brightnessAccess,
                             "value_min": 0,
                             "value_max": 254
                         }
@@ -1303,13 +1672,14 @@ private fun light(
 private fun thermostat(
     ieeeAddress: String = "0xc09b9efffeadb91e",
     friendlyName: String = "thermostat.office",
+    state: ZigbeeInterviewState = ZigbeeInterviewState.SUCCESSFUL,
 ): String = """
     {
         "ieee_address": "$ieeeAddress",
         "friendly_name": "$friendlyName",
         "supported": true,
         "disabled": false,
-        "interview_state": "SUCCESSFUL",
+        "interview_state": "$state",
         "definition": {
             "model": "TRVZB",
             "vendor": "SONOFF",

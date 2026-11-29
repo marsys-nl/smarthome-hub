@@ -6,13 +6,13 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class CompositeZigbeeDeviceCapability(
     @SerialName("access")
-    val access: ZigbeeCapabilityAccess? = null,
+    override val access: ZigbeeCapabilityAccess? = null,
     @SerialName("name")
     val name: String? = null,
     @SerialName("label")
     val label: String? = null,
     @SerialName("property")
-    val property: String? = null,
+    override val property: String? = null,
     @SerialName("type")
     override val type: String,
     @SerialName("features")

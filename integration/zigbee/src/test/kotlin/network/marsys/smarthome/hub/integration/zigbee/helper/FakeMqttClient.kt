@@ -21,6 +21,9 @@ internal class FakeMqttClient : MqttClient {
     val subscription: Deferred<List<String>>
         field = CompletableDeferred<List<String>>()
 
+    val published: List<Message>
+        field = mutableListOf<Message>()
+
     override val state: StateFlow<ConnectionState> =
         MutableStateFlow(ConnectionState.Connected)
 
@@ -31,7 +34,12 @@ internal class FakeMqttClient : MqttClient {
         }
 
     override suspend fun publish(topic: String, payload: ByteArray) {
-        error("Publishing is not supported by this fake.")
+        published.add(
+            Message(
+                topic = topic,
+                payload = payload,
+            ),
+        )
     }
 
     suspend fun receive(topic: String, payload: String) {
