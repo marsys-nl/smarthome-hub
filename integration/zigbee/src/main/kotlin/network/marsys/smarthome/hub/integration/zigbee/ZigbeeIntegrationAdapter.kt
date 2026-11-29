@@ -2,11 +2,7 @@ package network.marsys.smarthome.hub.integration.zigbee
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
@@ -20,13 +16,12 @@ import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.hub.common.annotations.ExcludeFromCoverage
+import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
-import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationAdapter
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationLifecycleController
-import network.marsys.smarthome.hub.feature.integration.application.comparison.CapabilityComparator
 import network.marsys.smarthome.hub.feature.integration.application.comparison.EntityStateComparator
 import network.marsys.smarthome.hub.feature.integration.application.comparison.LightStateComparator
 import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionExecutor
@@ -42,7 +37,6 @@ import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceRegi
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceStateRegistry
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeEntityRecognizer
 import network.marsys.smarthome.hub.integration.zigbee.internal.handler.stateHandlerFor
-import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeEntityStateMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeLightStateMapper
 import kotlin.time.Clock
 
@@ -172,7 +166,17 @@ class ZigbeeIntegrationAdapter(
                 )
 
             is EntityStateComparator.Result.CapabilitiesChanged -> {
-                // Implement in the next step.
+                val occurredAt = clock.now()
+
+                result.capabilities.forEach { capability ->
+                    publisher.publish(
+                        CapabilityUpdated(
+                            identifier = identifier,
+                            capability = capability,
+                            occurredAt = occurredAt,
+                        ),
+                    )
+                }
             }
 
             is EntityStateComparator.Result.Unchanged -> Unit
