@@ -26,6 +26,9 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisione
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationAdapter
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationLifecycleController
+import network.marsys.smarthome.hub.feature.integration.application.comparison.CapabilityComparator
+import network.marsys.smarthome.hub.feature.integration.application.comparison.EntityStateComparator
+import network.marsys.smarthome.hub.feature.integration.application.comparison.LightStateComparator
 import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionExecutor
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
@@ -38,6 +41,7 @@ import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceRegistry
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceStateRegistry
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeEntityRecognizer
+import network.marsys.smarthome.hub.integration.zigbee.internal.handler.stateHandlerFor
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeEntityStateMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeLightStateMapper
 import kotlin.time.Clock
@@ -59,6 +63,14 @@ class ZigbeeIntegrationAdapter(
     private val entityRecognizer = ZigbeeEntityRecognizer()
     private val deviceRegistry = ZigbeeDeviceRegistry()
     private val deviceStateRegistry = ZigbeeDeviceStateRegistry()
+
+    private val stateHandlers = mapOf(
+        stateHandlerFor(
+            type = Light,
+            mapper = ZigbeeLightStateMapper,
+            comparator = LightStateComparator,
+        ),
+    )
 
     private val lifecycle = IntegrationLifecycleController(
         scope = scope,
@@ -142,12 +154,29 @@ class ZigbeeIntegrationAdapter(
             state = state,
         )
 
-        publisher.publish(
-            event = discoveredEventFor(
-                device = device,
-                state = state,
-            ) ?: return,
-        )
+        val result = compareState(
+            device = device,
+            state = state,
+        ) ?: return
+
+        val identifier = entityIdentifierOf(device)
+
+        when (result) {
+            is EntityStateComparator.Result.DiscoveryRequired ->
+                publisher.publish(
+                    EntityDiscovered(
+                        identifier = identifier,
+                        state = result.state,
+                        occurredAt = clock.now(),
+                    ),
+                )
+
+            is EntityStateComparator.Result.CapabilitiesChanged -> {
+                // Implement in the next step.
+            }
+
+            is EntityStateComparator.Result.Unchanged -> Unit
+        }
     }
 
     private fun entityIdentifierOf(device: ZigbeeDevice): EntityIdentifier =
@@ -186,40 +215,24 @@ class ZigbeeIntegrationAdapter(
         )
     }
 
-    private suspend fun discoveredEventFor(
+    private suspend fun compareState(
         device: ZigbeeDevice,
         state: ZigbeeDeviceState,
-    ): EntityDiscovered? {
+    ): EntityStateComparator.Result? {
         val type = entityRecognizer.recognize(device)
             ?: return null
 
-        val identifier = entityIdentifierOf(device)
+        val handler = stateHandlers
+            .getValue(type)
 
-        val entity = query.findByIdentifier(identifier = identifier)
-            ?: return null
+        val entity = query.findByIdentifier(
+            identifier = entityIdentifierOf(device),
+        ) ?: return null
 
-//        val discovered = when (type) {
-//            Light if entity is Light && entity.state is Light.State.Unknown -> ZigbeeLightStateMapper.map(
-//                device = device,
-//                state = state,
-//            )
-//
-//            else -> return null
-//        }
-
-        val discovered = if (entity.state is Light.State.Unknown) {
-            ZigbeeLightStateMapper.map(
-                device = device,
-                state = state,
-            )
-        } else {
-            return null
-        }
-
-        return EntityDiscovered(
-            identifier = identifier,
-            state = discovered ?: return null,
-            occurredAt = clock.now(),
+        return handler.compare(
+            entity = entity,
+            device = device,
+            state = state,
         )
     }
 
