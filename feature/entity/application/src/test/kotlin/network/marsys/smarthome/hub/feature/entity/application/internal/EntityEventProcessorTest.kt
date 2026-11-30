@@ -3,6 +3,7 @@ package network.marsys.smarthome.hub.feature.entity.application
 import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.assertions.contains
+import dev.nmarsman.expect.assertions.containsExactly
 import dev.nmarsman.expect.assertions.count
 import dev.nmarsman.expect.assertions.filter
 import dev.nmarsman.expect.assertions.isA
@@ -27,6 +28,8 @@ import network.marsys.smarthome.hub.feature.entity.application.internal.EntitySy
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ProcessEntityEvent
 import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EntityUpdatePublisher
 import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EventStore
+import network.marsys.smarthome.hub.feature.entity.domain.EntityAggregate
+import network.marsys.smarthome.hub.feature.entity.domain.action.PendingAction
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
@@ -37,6 +40,7 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisione
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 val EntityEventProcessorTest by testSuite(
     name = "Entity event processor tests",
@@ -690,6 +694,401 @@ val EntityEventProcessorTest by testSuite(
 
             expectThat(result)
                 .isA<ProcessEntityEvent.Result.Ignored>()
+        }
+    }
+
+    testSuite(
+        name = "Automatically completing entity actions",
+    ) {
+        val identifier = EntityIdentifier("light.kitchen")
+
+        val provisionedAt = Instant.parse("2026-01-01T12:00:00Z")
+        val discoveredAt = Instant.parse("2026-01-01T12:00:01Z")
+        val acceptedAt = Instant.parse("2026-01-01T12:00:02Z")
+        val updatedAt = Instant.parse("2026-01-01T12:00:03Z")
+        val failedAt = Instant.parse("2026-01-01T12:00:04Z")
+
+        val provisioned = EntityProvisioned(
+            identifier = identifier,
+            type = Light,
+            naming = EntityNaming(
+                key = TranslationKey("light.kitchen"),
+            ),
+            occurredAt = provisionedAt,
+        )
+
+        val offState = Light.State.Known(
+            onOff = required(OnOff(current = false)),
+            brightness = optional(
+                Brightness(current = 50.0.percent),
+            ),
+        )
+
+        val onState = Light.State.Known(
+            onOff = required(OnOff(current = true)),
+            brightness = optional(
+                Brightness(current = 50.0.percent),
+            ),
+        )
+
+        val discovered = EntityDiscovered(
+            identifier = identifier,
+            state = offState,
+            occurredAt = discoveredAt,
+        )
+
+        val accepted = EntityActionAccepted(
+            action = OnOff.Toggle.On(entity = identifier),
+            occurredAt = acceptedAt,
+        )
+
+        val capabilityUpdated = CapabilityUpdated(
+            identifier = identifier,
+            capability = OnOff(current = true),
+            occurredAt = updatedAt,
+        )
+
+        val completed = EntityActionCompleted(
+            accepted = accepted,
+            occurredAt = updatedAt,
+        )
+
+        val failed = EntityActionFailed(
+            accepted = accepted,
+            occurredAt = failedAt,
+        )
+
+        test(name = "Processing a satisfied capability update should complete the pending action") {
+            val history = listOf(provisioned, discovered, accepted)
+            val store = FakeEventStore(history = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val result = processor.invoke(capabilityUpdated)
+
+            expectThat(result)
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier).toList())
+                .isEqualTo(
+                    history + listOf(
+                        capabilityUpdated,
+                        completed,
+                    ),
+                )
+
+            expectThat(publisher.updates.map { it.first })
+                .isEqualTo(
+                    listOf(
+                        capabilityUpdated,
+                        completed,
+                    ),
+                )
+
+            expectThat(publisher.updates.map { it.second.state })
+                .isEqualTo(
+                    listOf(
+                        onState,
+                        onState,
+                    ),
+                )
+
+            val aggregate = EntityAggregate(
+                history = store.load(entity = identifier),
+            )
+
+            expectThat(aggregate.pending)
+                .isEmpty()
+        }
+
+        test(name = "Processing a satisfied discovery should complete the pending action") {
+            val history = listOf(provisioned, accepted)
+
+            val store = FakeEventStore(history = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = EntityDiscovered(
+                identifier = identifier,
+                state = onState,
+                occurredAt = updatedAt,
+            )
+
+            val result = processor.invoke(event)
+
+            expectThat(result)
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier).toList())
+                .isEqualTo(
+                    history + listOf(
+                        event,
+                        completed,
+                    ),
+                )
+
+            expectThat(publisher.updates.map { it.first })
+                .isEqualTo(
+                    listOf(
+                        event,
+                        completed,
+                    ),
+                )
+
+            expectThat(publisher.updates.map { it.second.state })
+                .isEqualTo(
+                    listOf(
+                        onState,
+                        onState,
+                    ),
+                )
+
+            val aggregate = EntityAggregate(
+                history = store.load(entity = identifier),
+            )
+
+            expectThat(aggregate.pending)
+                .isEmpty()
+        }
+
+        test(name = "Processing an unsatisfied capability update should preserve the pending action") {
+            val history = listOf(provisioned, discovered, accepted)
+
+            val store = FakeEventStore(history = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = CapabilityUpdated(
+                identifier = identifier,
+                capability = Brightness(current = 75.0.percent),
+                occurredAt = updatedAt,
+            )
+
+            val result = processor.invoke(event)
+
+            expectThat(result)
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier).toList())
+                .isEqualTo(history + event)
+
+            expectThat(publisher.updates.map { it.first })
+                .isEqualTo(listOf(event))
+
+            val aggregate = EntityAggregate(
+                history = store.load(entity = identifier),
+            )
+
+            expectThat(aggregate.pending)
+                .containsExactly(
+                    PendingAction(
+                        action = accepted.action,
+                        acceptedAt = accepted.occurredAt,
+                    ),
+                )
+        }
+
+        test(name = "Processing a rejected capability update should not complete a pending action") {
+            val history = listOf(provisioned, accepted)
+
+            val store = FakeEventStore(history = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val result = processor.invoke(capabilityUpdated)
+
+            expectThat(result)
+                .isEqualTo(
+                    ProcessEntityEvent.Result.Rejected(
+                        reason = ProcessEntityEvent.Result.Rejected.Reason.NotDiscovered,
+                    ),
+                )
+
+            expectThat(store.load(entity = identifier).toList())
+                .isEqualTo(history)
+
+            expectThat(publisher.updates)
+                .isEmpty()
+
+            val aggregate = EntityAggregate(
+                history = store.load(entity = identifier),
+            )
+
+            expectThat(aggregate.pending)
+                .containsExactly(
+                    PendingAction(
+                        action = accepted.action,
+                        acceptedAt = accepted.occurredAt,
+                    ),
+                )
+        }
+
+        test(name = "Processing an ignored capability update should not complete a pending action") {
+            val history = listOf(
+                provisioned,
+                discovered,
+                accepted,
+                EntityDiscovered(
+                    identifier = identifier,
+                    state = onState,
+                    occurredAt = acceptedAt,
+                ),
+            )
+
+            val store = FakeEventStore(history = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val result = processor.invoke(capabilityUpdated)
+
+            expectThat(result)
+                .isEqualTo(ProcessEntityEvent.Result.Ignored)
+
+            expectThat(store.load(entity = identifier).toList())
+                .isEqualTo(history)
+
+            expectThat(publisher.updates)
+                .isEmpty()
+
+            val aggregate = EntityAggregate(
+                history = store.load(entity = identifier),
+            )
+
+            expectThat(aggregate.pending)
+                .containsExactly(
+                    PendingAction(
+                        action = accepted.action,
+                        acceptedAt = accepted.occurredAt,
+                    ),
+                )
+        }
+
+        test(name = "Processing a failure after automatic action completion should be ignored") {
+            val history = listOf(
+                provisioned,
+                discovered,
+                accepted,
+            )
+
+            val store = FakeEventStore(history = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            expectThat(processor.invoke(capabilityUpdated))
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            val result = processor.invoke(failed)
+
+            expectThat(result)
+                .isEqualTo(ProcessEntityEvent.Result.Ignored)
+
+            expectThat(store.load(entity = identifier).toList())
+                .isEqualTo(
+                    history + listOf(
+                        capabilityUpdated,
+                        completed,
+                    ),
+                )
+
+            expectThat(publisher.updates.map { it.first })
+                .isEqualTo(
+                    listOf(
+                        capabilityUpdated,
+                        completed,
+                    ),
+                )
+
+            val aggregate = EntityAggregate(
+                history = store.load(entity = identifier),
+            )
+
+            expectThat(aggregate.pending)
+                .isEmpty()
+        }
+
+        test(name = "Processing a satisfied capability update after action failure should not complete the action") {
+            val history = listOf(
+                provisioned,
+                discovered,
+                accepted,
+            )
+
+            val store = FakeEventStore(history = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            expectThat(processor.invoke(failed))
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            val event = capabilityUpdated.copy(
+                occurredAt = Instant.parse("2026-01-01T12:00:05Z"),
+            )
+
+            val result = processor.invoke(event)
+
+            expectThat(result)
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier).toList())
+                .isEqualTo(
+                    history + listOf(
+                        failed,
+                        event,
+                    ),
+                )
+
+            expectThat(publisher.updates.map { it.first })
+                .isEqualTo(
+                    listOf(
+                        failed,
+                        event,
+                    ),
+                )
+
+            val aggregate = EntityAggregate(
+                history = store.load(entity = identifier),
+            )
+
+            expectThat(aggregate.pending)
+                .isEmpty()
+
+            expectThat(aggregate.entity.state)
+                .isEqualTo(onState)
         }
     }
 }

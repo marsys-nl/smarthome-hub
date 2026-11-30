@@ -30,16 +30,20 @@ internal class EntityEventProcessor(
                 .also { result ->
                     when (result) {
                         is ProcessEntityEvent.Result.Accepted -> {
-                            store.append(event)
-
                             val updated = EntityAggregate(
                                 history = history + event,
                             )
 
-                            publisher.publish(
-                                event = event,
-                                entity = updated.entity,
-                            )
+                            val events = listOf(event) + updated.completeActionsFor(event = event)
+
+                            store.append(*events.toTypedArray())
+
+                            events.forEach { event ->
+                                publisher.publish(
+                                    event = event,
+                                    entity = updated.entity,
+                                )
+                            }
                         }
 
                         is ProcessEntityEvent.Result.Ignored -> {
@@ -115,8 +119,11 @@ internal class EntityEventProcessor(
                 )
 
             return when {
-                capability.current == event.capability.current -> ProcessEntityEvent.Result.Ignored
-                else -> ProcessEntityEvent.Result.Accepted
+                capability.current == event.capability.current ->
+                    ProcessEntityEvent.Result.Ignored
+
+                else ->
+                    ProcessEntityEvent.Result.Accepted
             }
         }
     }
