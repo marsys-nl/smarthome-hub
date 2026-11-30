@@ -37,10 +37,14 @@ fun Application.initializeDependencyInjection() {
         modules(
             applicationModule,
 
-            entityFeatureModule(),
+            entityFeatureModule(
+                entityCoroutineScope = this@initializeDependencyInjection,
+            ),
+
             integrationFeatureModule(
                 integrationCoroutineScope = this@initializeDependencyInjection,
             ),
+
             platformFeatureModule(),
         )
     }

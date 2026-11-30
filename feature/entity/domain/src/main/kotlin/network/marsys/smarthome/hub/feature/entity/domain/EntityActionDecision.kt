@@ -1,10 +1,10 @@
 package network.marsys.smarthome.hub.feature.entity.domain
 
-import network.marsys.smarthome.hub.feature.entity.domain.event.Event
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 
 sealed interface EntityActionDecision {
     data class Accepted(
-        val events: List<Event>,
+        val accepted: EntityActionAccepted,
     ) : EntityActionDecision
 
     data class Rejected(

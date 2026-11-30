@@ -54,6 +54,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 val EntityActionExecutionIntegrationTest by testSuite(
     name = "Entity action execution integration test",
@@ -96,7 +97,9 @@ val EntityActionExecutionIntegrationTest by testSuite(
 
             val application = koinApplication {
                 modules(
-                    entityFeatureModule(),
+                    entityFeatureModule(
+                        entityCoroutineScope = this@runTest,
+                    ),
                     integrationApplicationModule(),
                     platformFeatureModule(),
 
@@ -104,6 +107,12 @@ val EntityActionExecutionIntegrationTest by testSuite(
                         single<IntegrationQueries> {
                             IntegrationQueries {
                                 listOf(integration)
+                            }
+                        }
+
+                        single<Clock> {
+                            object : Clock {
+                                override fun now(): Instant = now
                             }
                         }
                     },

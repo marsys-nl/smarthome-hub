@@ -23,6 +23,8 @@ import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.Thermostat
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.unit.percent
+import network.marsys.smarthome.hub.feature.entity.application.helper.FakeEventStore
+import network.marsys.smarthome.hub.feature.entity.application.helper.RecordingEntityUpdatePublisher
 import network.marsys.smarthome.hub.feature.entity.application.internal.EntityEventProcessor
 import network.marsys.smarthome.hub.feature.entity.application.internal.EntitySynchronization
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ProcessEntityEvent
@@ -96,7 +98,7 @@ val EntityEventProcessorTest by testSuite(
 
         test(name = "Processing an entity discovered event results in publishing the updated entity.") {
             val store = FakeEventStore(
-                history = listOf(provisioned),
+                initial = listOf(provisioned),
             )
 
             val publisher = FakeEntityUpdatePublisher()
@@ -196,7 +198,7 @@ val EntityEventProcessorTest by testSuite(
 
         test(name = "Processing an entity discovered event is accepted if the entity has already processed a provisioned event.") {
             val store = FakeEventStore(
-                history = listOf(provisioned),
+                initial = listOf(provisioned),
             )
 
             val processor = EntityEventProcessor(
@@ -236,7 +238,7 @@ val EntityEventProcessorTest by testSuite(
 
         test("Processing an entity became unavailable event is accepted if the entity has a known state.") {
             val store = FakeEventStore(
-                history = listOf(provisioned, discovered),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = EntityEventProcessor(
@@ -256,7 +258,7 @@ val EntityEventProcessorTest by testSuite(
 
         test("Processing an entity became unavailable event is ignored if the entity is not discovered yet.") {
             val store = FakeEventStore(
-                history = listOf(provisioned),
+                initial = listOf(provisioned),
             )
 
             val processor = EntityEventProcessor(
@@ -276,7 +278,7 @@ val EntityEventProcessorTest by testSuite(
 
         test("Processing an entity became unavailable event is ignored if the entity already has an unknown state.") {
             val store = FakeEventStore(
-                history = listOf(provisioned, discovered, becameUnavailable),
+                initial = listOf(provisioned, discovered, becameUnavailable),
             )
 
             val processor = EntityEventProcessor(
@@ -296,7 +298,7 @@ val EntityEventProcessorTest by testSuite(
 
         test("Processing a capability changed event is accepted if the entity has a known state and the state is actually different.") {
             val store = FakeEventStore(
-                history = listOf(provisioned, discovered),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = EntityEventProcessor(
@@ -316,7 +318,7 @@ val EntityEventProcessorTest by testSuite(
 
         test("Processing a capability changed event is ignored if the entity has a known state and the state is the same.") {
             val store = FakeEventStore(
-                history = listOf(provisioned, discovered),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = EntityEventProcessor(
@@ -345,7 +347,7 @@ val EntityEventProcessorTest by testSuite(
             )
 
             val store = FakeEventStore(
-                history = listOf(provisioned, discovered),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = EntityEventProcessor(
@@ -372,7 +374,7 @@ val EntityEventProcessorTest by testSuite(
             )
 
             val store = FakeEventStore(
-                history = listOf(provisioned, discovered),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = EntityEventProcessor(
@@ -394,7 +396,7 @@ val EntityEventProcessorTest by testSuite(
 
         test("Processing a capability changed event is rejected if the entity has an unknown state.") {
             val store = FakeEventStore(
-                history = listOf(provisioned),
+                initial = listOf(provisioned),
             )
 
             val processor = EntityEventProcessor(
@@ -416,7 +418,7 @@ val EntityEventProcessorTest by testSuite(
 
         test("Processing an entity with events out of order saved ignores new events.") {
             val store = FakeEventStore(
-                history = listOf(discovered, provisioned),
+                initial = listOf(discovered, provisioned),
             )
 
             val processor = EntityEventProcessor(
@@ -463,7 +465,7 @@ val EntityEventProcessorTest by testSuite(
         }
 
         test(name = "Processing an accepted capability update publishes the updated entity and original event") {
-            val store = FakeEventStore(history = listOf(provisioned, discovered))
+            val store = FakeEventStore(initial = listOf(provisioned, discovered))
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -511,7 +513,7 @@ val EntityEventProcessorTest by testSuite(
 
         test(name = "Processing an event that gets ignored doesn't publish the event.") {
             val store = FakeEventStore(
-                history = listOf(provisioned),
+                initial = listOf(provisioned),
             )
 
             val publisher = RecordingEntityUpdatePublisher()
@@ -536,7 +538,7 @@ val EntityEventProcessorTest by testSuite(
     ) {
         test(name = "Processing an action accepted event gets ignored.") {
             val store = FakeEventStore(
-                history = listOf(provisioned),
+                initial = listOf(provisioned),
             )
 
             val publisher = RecordingEntityUpdatePublisher()
@@ -572,7 +574,7 @@ val EntityEventProcessorTest by testSuite(
             )
 
             val store = FakeEventStore(
-                history = listOf(
+                initial = listOf(
                     provisioned,
                     accepted,
                 ),
@@ -606,7 +608,7 @@ val EntityEventProcessorTest by testSuite(
             )
 
             val store = FakeEventStore(
-                history = listOf(
+                initial = listOf(
                     provisioned,
                     accepted,
                 ),
@@ -639,7 +641,7 @@ val EntityEventProcessorTest by testSuite(
                 occurredAt = instant.minus(1.minutes),
             )
 
-            val store = FakeEventStore(history = listOf(provisioned))
+            val store = FakeEventStore(initial = listOf(provisioned))
             val publisher = RecordingEntityUpdatePublisher()
             val processor = EntityEventProcessor(
                 store = store,
@@ -668,7 +670,7 @@ val EntityEventProcessorTest by testSuite(
             )
 
             val store = FakeEventStore(
-                history = listOf(
+                initial = listOf(
                     provisioned,
                     EntityActionAccepted(
                         action = OnOff.Toggle.Off(
@@ -759,8 +761,8 @@ val EntityEventProcessorTest by testSuite(
         )
 
         test(name = "Processing a satisfied capability update should complete the pending action") {
-            val history = listOf(provisioned, discovered, accepted)
-            val store = FakeEventStore(history = history)
+            val initial = listOf(provisioned, discovered, accepted)
+            val store = FakeEventStore(initial = initial)
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -776,7 +778,7 @@ val EntityEventProcessorTest by testSuite(
 
             expectThat(store.load(entity = identifier).toList())
                 .isEqualTo(
-                    history + listOf(
+                    initial + listOf(
                         capabilityUpdated,
                         completed,
                     ),
@@ -807,9 +809,9 @@ val EntityEventProcessorTest by testSuite(
         }
 
         test(name = "Processing a satisfied discovery should complete the pending action") {
-            val history = listOf(provisioned, accepted)
+            val initial = listOf(provisioned, accepted)
 
-            val store = FakeEventStore(history = history)
+            val store = FakeEventStore(initial = initial)
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -831,7 +833,7 @@ val EntityEventProcessorTest by testSuite(
 
             expectThat(store.load(entity = identifier).toList())
                 .isEqualTo(
-                    history + listOf(
+                    initial + listOf(
                         event,
                         completed,
                     ),
@@ -864,7 +866,7 @@ val EntityEventProcessorTest by testSuite(
         test(name = "Processing an unsatisfied capability update should preserve the pending action") {
             val history = listOf(provisioned, discovered, accepted)
 
-            val store = FakeEventStore(history = history)
+            val store = FakeEventStore(initial = history)
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -906,7 +908,7 @@ val EntityEventProcessorTest by testSuite(
         test(name = "Processing a rejected capability update should not complete a pending action") {
             val history = listOf(provisioned, accepted)
 
-            val store = FakeEventStore(history = history)
+            val store = FakeEventStore(initial = history)
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -955,7 +957,7 @@ val EntityEventProcessorTest by testSuite(
                 ),
             )
 
-            val store = FakeEventStore(history = history)
+            val store = FakeEventStore(initial = history)
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -995,7 +997,7 @@ val EntityEventProcessorTest by testSuite(
                 accepted,
             )
 
-            val store = FakeEventStore(history = history)
+            val store = FakeEventStore(initial = history)
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -1043,7 +1045,7 @@ val EntityEventProcessorTest by testSuite(
                 accepted,
             )
 
-            val store = FakeEventStore(history = history)
+            val store = FakeEventStore(initial = history)
             val publisher = RecordingEntityUpdatePublisher()
 
             val processor = EntityEventProcessor(
@@ -1091,29 +1093,6 @@ val EntityEventProcessorTest by testSuite(
                 .isEqualTo(onState)
         }
     }
-}
-
-class FakeEventStore(
-    history: Collection<Event> = emptyList(),
-) : EventStore {
-    private val events: MutableMap<EntityIdentifier, MutableList<Event>> = history
-        .groupBy { it.identifier }
-        .mapValues { (_, events) -> events.toMutableList() }
-        .toMutableMap()
-
-    override suspend fun append(vararg events: Event) {
-        events.forEach { event ->
-            append(event = event)
-        }
-    }
-
-    private fun append(event: Event) {
-        events.getOrPut(key = event.identifier, defaultValue = ::mutableListOf)
-            .add(event)
-    }
-
-    override suspend fun load(entity: EntityIdentifier): Collection<Event> =
-        events.getOrDefault(entity, emptyList()).toList()
 }
 
 class FakeEntityUpdatePublisher : EntityUpdatePublisher {

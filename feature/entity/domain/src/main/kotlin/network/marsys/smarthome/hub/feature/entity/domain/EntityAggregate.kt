@@ -38,11 +38,9 @@ class EntityAggregate(
         return when (val validation = EntityActionValidator.validate(entity, action)) {
             is EntityActionValidation.Accepted ->
                 EntityActionDecision.Accepted(
-                    events = listOf(
-                        EntityActionAccepted(
-                            action = action,
-                            occurredAt = occurredAt,
-                        ),
+                    accepted = EntityActionAccepted(
+                        action = action,
+                        occurredAt = occurredAt,
                     ),
                 )
 
