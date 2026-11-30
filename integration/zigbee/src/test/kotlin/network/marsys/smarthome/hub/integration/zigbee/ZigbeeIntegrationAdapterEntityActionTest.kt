@@ -18,9 +18,11 @@ import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.capability.TargetTemperature
 import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
+import network.marsys.smarthome.domain.unit.celsius
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
@@ -342,9 +344,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 runCurrent()
 
                 val action = acceptedAction(
-                    action = Brightness.SetBrightness(
+                    action = TargetTemperature.SetTargetTemperature(
                         entity = EntityIdentifier("zigbee.0x943469fffeb3c843"),
-                        brightness = 75.0.percent,
+                        temperature = 22.0.celsius,
                     ),
                 )
 

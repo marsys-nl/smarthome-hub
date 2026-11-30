@@ -55,6 +55,27 @@ internal fun GenericZigbeeDeviceCapability.Numeric.normalize(
     return (value - min) / range
 }
 
+internal fun GenericZigbeeDeviceCapability.Numeric.denormalize(value: Double): Double? {
+    if (!value.isFinite() || value !in 0.0..1.0) {
+        return null
+    }
+
+    val min = valueMin ?: return null
+    val max = valueMax ?: return null
+
+    if (!min.isFinite() || !max.isFinite() || min >= max) {
+        return null
+    }
+
+    val range = max - min
+
+    if (!range.isFinite()) {
+        return null
+    }
+
+    return min + (value * range)
+}
+
 internal inline fun <reified C : ZigbeeDeviceCapability> CompositeZigbeeDeviceCapability.find(
     predicate: (C) -> Boolean,
 ): C? = features

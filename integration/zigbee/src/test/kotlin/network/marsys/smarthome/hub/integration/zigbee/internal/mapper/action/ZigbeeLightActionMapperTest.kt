@@ -9,7 +9,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.capability.TargetTemperature
 import network.marsys.smarthome.domain.entity.EntityIdentifier
+import network.marsys.smarthome.domain.unit.celsius
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
@@ -121,9 +123,9 @@ val ZigbeeLightActionMapperTest by testSuite(
     test(name = "Mapping an unsupported action should return null") {
         val device = light()
 
-        val action = Brightness.SetBrightness(
+        val action = TargetTemperature.SetTargetTemperature(
             entity = identifier,
-            brightness = 75.0.percent,
+            temperature = 22.0.celsius,
         )
 
         expectThat(
@@ -188,6 +190,192 @@ val ZigbeeLightActionMapperTest by testSuite(
                 put("state", false)
             },
         )
+    }
+
+    testSuite(
+        name = "Mapping brightness actions",
+    ) {
+        listOf(
+            0.percent to 0,
+            10.percent to 25,
+            25.percent to 64,
+            50.percent to 127,
+            75.percent to 191,
+            90.percent to 229,
+            100.percent to 254,
+        ).forEach { (percentage, expected) ->
+            test(name = "Mapping brightness $percentage percent should produce $expected") {
+                val device = light()
+
+                val action = Brightness.SetBrightness(
+                    entity = identifier,
+                    brightness = percentage,
+                )
+
+                expectThat(
+                    ZigbeeLightActionMapper.map(
+                        device = device,
+                        action = action,
+                    ),
+                ).isEqualTo(
+                    buildJsonObject {
+                        put("brightness", expected)
+                    },
+                )
+            }
+        }
+
+        test(name = "Mapping a brightness action without a brightness feature should return null") {
+            val device = light(
+                features = listOf(onOff),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.0.percent,
+            )
+
+            expectThat(
+                ZigbeeLightActionMapper.map(
+                    device = device,
+                    action = action,
+                ),
+            ).isNull()
+        }
+
+        test(name = "Mapping a brightness action for a non-writable brightness feature should return null") {
+            val device = light(
+                features = listOf(
+                    brightness.copy(access = ZigbeeCapabilityAccess(5)),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.0.percent,
+            )
+
+            expectThat(
+                ZigbeeLightActionMapper.map(
+                    device = device,
+                    action = action,
+                ),
+            ).isNull()
+        }
+
+        test(name = "Mapping a brightness action should use the property defined by the device") {
+            val device = light(
+                features = listOf(
+                    brightness.copy(property = "brightness_l1"),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.0.percent,
+            )
+
+            expectThat(
+                ZigbeeLightActionMapper.map(
+                    device = device,
+                    action = action,
+                ),
+            ).isEqualTo(
+                buildJsonObject {
+                    put("brightness_l1", 127)
+                },
+            )
+        }
+
+        test(name = "Mapping a brightness action should respect the device specific range") {
+            val device = light(
+                features = listOf(
+                    brightness.copy(
+                        valueMin = 10.0,
+                        valueMax = 110.0,
+                    ),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.0.percent,
+            )
+
+            expectThat(
+                ZigbeeLightActionMapper.map(
+                    device = device,
+                    action = action,
+                ),
+            ).isEqualTo(
+                buildJsonObject {
+                    put("brightness", 60)
+                },
+            )
+        }
+
+        test(name = "Mapping a brightness action with an invalid range should return null") {
+            val device = light(
+                features = listOf(
+                    brightness.copy(
+                        valueMin = 254.0,
+                        valueMax = 0.0,
+                    ),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.0.percent,
+            )
+
+            expectThat(
+                ZigbeeLightActionMapper.map(
+                    device = device,
+                    action = action,
+                ),
+            ).isNull()
+        }
+
+        test(name = "Mapping a brightness action without a minimum should return null") {
+            val device = light(
+                features = listOf(
+                    brightness.copy(valueMin = null),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.0.percent,
+            )
+
+            expectThat(
+                ZigbeeLightActionMapper.map(
+                    device = device,
+                    action = action,
+                ),
+            ).isNull()
+        }
+
+        test(name = "Mapping a brightness action without a maximum should return null") {
+            val device = light(
+                features = listOf(
+                    brightness.copy(valueMax = null),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.0.percent,
+            )
+
+            expectThat(
+                ZigbeeLightActionMapper.map(
+                    device = device,
+                    action = action,
+                ),
+            ).isNull()
+        }
     }
 }
 
