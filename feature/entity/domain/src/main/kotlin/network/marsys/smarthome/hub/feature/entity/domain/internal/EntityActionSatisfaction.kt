@@ -1,6 +1,7 @@
 package network.marsys.smarthome.hub.feature.entity.domain.internal
 
 import network.marsys.smarthome.domain.capability.Capability
+import network.marsys.smarthome.domain.capability.with
 import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
@@ -17,12 +18,7 @@ internal object EntityActionSatisfaction {
                 event.capability
 
             is EntityDiscovered ->
-                event.state.find(
-                    query = Capability.Query(
-                        type = desired.type,
-                        context = desired.context,
-                    ),
-                )
+                event.state.find(desired.type with desired.context)
 
             else -> null
         } ?: return false

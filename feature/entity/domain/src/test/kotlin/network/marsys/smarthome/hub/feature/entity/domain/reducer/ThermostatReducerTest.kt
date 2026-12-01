@@ -14,6 +14,7 @@ import network.marsys.smarthome.domain.capability.ThermostatMode
 import network.marsys.smarthome.domain.capability.ThermostatMode.Mode
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Thermostat
+import network.marsys.smarthome.domain.entity.Thermostat.TemperatureType
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.unit.celsius
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityBecameUnavailable
@@ -68,7 +69,9 @@ val ThermostatReducerTest by testSuite(
                         mode = required(ThermostatMode(current = Mode.Auto)),
                         temperatures = Thermostat.Temperatures(
                             target = required(TargetTemperature(current = 21.5.celsius)),
-                            current = required(MeasureTemperature(current = 21.5.celsius)),
+                            current = required(
+                                MeasureTemperature(current = 21.5.celsius) with TemperatureType.Current,
+                            ),
                         ),
                     ),
                 ),
@@ -92,7 +95,9 @@ val ThermostatReducerTest by testSuite(
                         mode = required(ThermostatMode(current = Mode.Auto)),
                         temperatures = Thermostat.Temperatures(
                             target = required(TargetTemperature(current = 21.5.celsius)),
-                            current = required(MeasureTemperature(current = 21.5.celsius)),
+                            current = required(
+                                MeasureTemperature(current = 21.5.celsius) with TemperatureType.Current,
+                            ),
                         ),
                     ),
                 ),

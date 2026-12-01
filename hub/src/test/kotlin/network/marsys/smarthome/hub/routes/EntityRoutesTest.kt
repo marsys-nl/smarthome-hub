@@ -35,6 +35,7 @@ import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.System
+import network.marsys.smarthome.domain.entity.System.MemoryType
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.unit.Dimension
 import network.marsys.smarthome.domain.unit.Quantity
@@ -882,11 +883,11 @@ private fun memory(
     swapTotal: Quantity<Dimension.DigitalInformation> = 2.gibibytes,
     swapAvailable: Quantity<Dimension.DigitalInformation> = 1.gibibytes,
 ) = System.Memory(
-    total = required(MeasureDataSize(current = total)),
-    available = required(MeasureDataSize(current = available)),
+    total = required(MeasureDataSize(current = total) with MemoryType.Total),
+    available = required(MeasureDataSize(current = available) with MemoryType.Available),
     swap = System.Memory.Swap(
-        total = required(MeasureDataSize(current = swapTotal)),
-        available = required(MeasureDataSize(current = swapAvailable)),
+        total = required(MeasureDataSize(current = swapTotal) with MemoryType.SwapTotal),
+        available = required(MeasureDataSize(current = swapAvailable) with MemoryType.SwapAvailable),
     ),
 )
 

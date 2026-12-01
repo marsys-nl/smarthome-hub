@@ -12,41 +12,25 @@ internal object LightEntityActionValidator : EntityActionValidator<Light> {
     override fun validate(
         entity: Light,
         action: Entity.Action,
-    ): EntityActionValidation = when (val state = entity.state as Light.State) {
-        is Light.State.Known -> apply(state, action)
-        is Light.State.Unknown -> apply(action)
-    }
-
-    private fun apply(state: Light.State.Known, action: Entity.Action): EntityActionValidation =
+    ): EntityActionValidation =
         when (action) {
-            is Brightness.SetBrightness if state.brightness is Capability.Present<*> ->
-                EntityActionValidation.Accepted
-
-            is OnOff.Toggle if state.onOff.value.current == (action is OnOff.Toggle.Off) ->
-                EntityActionValidation.Accepted
-
-            is OnOff.Toggle ->
-                EntityActionValidation.Rejected(
-                    reason = EntityActionDecision.Reason.DuplicateState,
-                )
-
-            else ->
+            is Capability.Action if action.context != Capability.Context.Empty ->
                 EntityActionValidation.Rejected(
                     reason = EntityActionDecision.Reason.Unsupported,
                 )
-        }
 
-    private fun apply(action: Entity.Action): EntityActionValidation =
-        when (action) {
-            is Brightness.SetBrightness ->
-                EntityActionValidation.Accepted
+            is OnOff.Toggle -> EntityActionValidator.validate(
+                state = entity.state,
+                action = action,
+            )
 
-            is OnOff.Toggle ->
-                EntityActionValidation.Accepted
+            is Brightness.SetBrightness -> EntityActionValidator.validate(
+                state = entity.state,
+                action = action,
+            )
 
-            else ->
-                EntityActionValidation.Rejected(
-                    reason = EntityActionDecision.Reason.Unsupported,
-                )
+            else -> EntityActionValidation.Rejected(
+                reason = EntityActionDecision.Reason.Unsupported,
+            )
         }
 }

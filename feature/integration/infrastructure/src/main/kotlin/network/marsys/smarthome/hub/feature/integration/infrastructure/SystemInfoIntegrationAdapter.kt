@@ -15,6 +15,7 @@ import network.marsys.smarthome.domain.capability.MeasureDataSize
 import network.marsys.smarthome.domain.capability.MeasureLoad
 import network.marsys.smarthome.domain.capability.MeasureTemperature
 import network.marsys.smarthome.domain.entity.System
+import network.marsys.smarthome.domain.entity.System.MemoryType
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.domain.unit.bytes
@@ -147,7 +148,7 @@ class SystemInfoIntegrationAdapter(
         publisher.publish(
             CapabilityUpdated(
                 identifier = entityIdentifier,
-                capability = MeasureDataSize(hardware.memory.available.bytes) with System.MemoryType.Available,
+                capability = MeasureDataSize(hardware.memory.available.bytes) with MemoryType.Available,
             ),
         )
 
@@ -156,7 +157,7 @@ class SystemInfoIntegrationAdapter(
                 identifier = entityIdentifier,
                 capability = MeasureDataSize(
                     current = (hardware.memory.virtualMemory.swapTotal - hardware.memory.virtualMemory.swapUsed).bytes,
-                ) with System.MemoryType.SwapAvailable,
+                ) with MemoryType.SwapAvailable,
             ),
         )
     }
@@ -188,14 +189,14 @@ class SystemInfoIntegrationAdapter(
 
     context(hardware: HardwareAbstractionLayer)
     private fun constructMemoryInfo(): System.Memory = System.Memory(
-        total = required(MeasureDataSize(hardware.memory.total.bytes)),
-        available = required(MeasureDataSize(hardware.memory.available.bytes)),
+        total = required(MeasureDataSize(hardware.memory.total.bytes) with MemoryType.Total),
+        available = required(MeasureDataSize(hardware.memory.available.bytes) with MemoryType.Available),
         swap = System.Memory.Swap(
-            total = required(MeasureDataSize(hardware.memory.virtualMemory.swapTotal.bytes)),
+            total = required(MeasureDataSize(hardware.memory.virtualMemory.swapTotal.bytes) with MemoryType.SwapTotal),
             available = required(
                 value = MeasureDataSize(
                     current = (hardware.memory.virtualMemory.swapTotal - hardware.memory.virtualMemory.swapUsed).bytes,
-                ),
+                ) with MemoryType.SwapAvailable,
             ),
         ),
     )
