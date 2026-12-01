@@ -14,9 +14,15 @@ import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.MeasureTemperature
 import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.capability.TargetTemperature
+import network.marsys.smarthome.domain.capability.ThermostatMode
+import network.marsys.smarthome.domain.capability.ThermostatMode.Mode
+import network.marsys.smarthome.domain.capability.ThermostatStatus
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.System
+import network.marsys.smarthome.domain.entity.Thermostat
+import network.marsys.smarthome.domain.entity.Thermostat.TemperatureType
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.platform.PlatformEvent
 import network.marsys.smarthome.domain.unit.celsius
@@ -33,6 +39,19 @@ val PlatformEntityUpdatePublisherTest by testSuite(
         state = Light.State.Known(
             onOff = required(OnOff(current = true)),
             brightness = optional(null),
+        ),
+    )
+
+    val thermostat = Thermostat(
+        identifier = EntityIdentifier("thermostat"),
+        naming = Thermostat.naming(),
+        state = Thermostat.State.Known(
+            onOff = required(OnOff(current = true)),
+            mode = required(ThermostatMode(current = Mode.Heat)),
+            temperatures = Thermostat.Temperatures(
+                target = required(TargetTemperature(current = 25.celsius)),
+                current = required(MeasureTemperature(current = 20.celsius) with TemperatureType.Current),
+            ),
         ),
     )
 
@@ -76,19 +95,12 @@ val PlatformEntityUpdatePublisherTest by testSuite(
         val publisher = RecordingPlatformEventPublisher()
         val subject = PlatformEntityUpdatePublisher(publisher)
 
-        val entity = entity.copy(
-            state = Light.State.Known(
-                onOff = required(OnOff(current = true) with System.MemoryType.Available),
-                brightness = optional(null),
-            ),
-        )
-
         val event = CapabilityUpdated(
-            identifier = entity.identifier,
-            capability = OnOff(current = true) with System.MemoryType.Available,
+            identifier = thermostat.identifier,
+            capability = MeasureTemperature(current = 21.celsius) with TemperatureType.Current,
         )
 
-        subject.publish(event, entity)
+        subject.publish(event, thermostat)
 
         expectThat(publisher.events)
             .single()
@@ -149,7 +161,7 @@ val PlatformEntityUpdatePublisherTest by testSuite(
 
         val event = CapabilityUpdated(
             identifier = entity.identifier,
-            capability = OnOff(current = true) with System.MemoryType.Available,
+            capability = OnOff(current = true),
         )
 
         expectThrows<IllegalStateException> { subject.publish(event, entity) }
