@@ -1,0 +1,47 @@
+package network.marsys.smarthome.hub.integration.zigbee.helper
+
+import app.cash.turbine.ReceiveTurbine
+import app.cash.turbine.test
+import dev.nmarsman.expect.api.expectThat
+import dev.nmarsman.expect.assertions.containsExactly
+import kotlinx.coroutines.test.TestScope
+import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
+import network.marsys.smarthome.hub.feature.entity.domain.event.Event
+import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
+import network.marsys.smarthome.hub.integration.zigbee.ZigbeeIntegrationAdapter
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+internal suspend fun TestScope.withZigbeeIntegrationAdapter(
+    identifier: IntegrationIdentifier = IntegrationIdentifier("integration.zigbee"),
+    instant: Instant = Instant.parse("2026-01-01T12:00:00Z"),
+    query: EntityQuery = FakeEntityQuery(),
+    publisher: FakeEntityEventPublisher = FakeEntityEventPublisher(),
+    block: suspend ReceiveTurbine<Event>.(FakeMqttClient, ZigbeeIntegrationAdapter) -> Unit,
+) {
+    val client = FakeMqttClient()
+
+    val adapter = ZigbeeIntegrationAdapter(
+        identifier = identifier,
+        client = client,
+        query = query,
+        publisher = publisher,
+        scope = backgroundScope,
+        clock = object : Clock {
+            override fun now(): Instant = instant
+        },
+    )
+
+    publisher.events.test {
+        try {
+            adapter.start()
+
+            expectThat(client.subscription.await())
+                .containsExactly("zigbee2mqtt/#")
+
+            block.invoke(this, client, adapter)
+        } finally {
+            adapter.stop()
+        }
+    }
+}

@@ -18,6 +18,8 @@ internal class FakeMqttClient : MqttClient {
         capacity = Channel.UNLIMITED,
     )
 
+    var onPublish: suspend (topic: String, payload: ByteArray) -> Unit = { _, _ -> }
+
     val subscription: Deferred<List<String>>
         field = CompletableDeferred<List<String>>()
 
@@ -34,6 +36,7 @@ internal class FakeMqttClient : MqttClient {
         }
 
     override suspend fun publish(topic: String, payload: ByteArray) {
+        onPublish.invoke(topic, payload)
         published.add(
             Message(
                 topic = topic,

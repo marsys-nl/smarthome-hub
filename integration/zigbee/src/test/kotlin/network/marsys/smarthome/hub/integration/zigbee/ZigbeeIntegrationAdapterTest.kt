@@ -1,7 +1,5 @@
 package network.marsys.smarthome.hub.integration.zigbee
 
-import app.cash.turbine.ReceiveTurbine
-import app.cash.turbine.test
 import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.assertions.contains
@@ -14,10 +12,6 @@ import dev.nmarsman.expect.assertions.map
 import dev.nmarsman.expect.assertions.single
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -29,25 +23,22 @@ import network.marsys.smarthome.domain.capability.Capability
 import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.OnOff
-import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.EntityNaming
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.System
 import network.marsys.smarthome.domain.entity.naming
-import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
-import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
-import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
-import network.marsys.smarthome.hub.integration.zigbee.helper.FakeMqttClient
+import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPublisher
+import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
 import network.marsys.smarthome.hub.integration.zigbee.helper.entity
-import kotlin.time.Clock
+import network.marsys.smarthome.hub.integration.zigbee.helper.withZigbeeIntegrationAdapter
 import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -1585,45 +1576,10 @@ val ZigbeeIntegrationAdapterTest by testSuite(
     }
 }
 
-private val identifier =
-    IntegrationIdentifier("integration.zigbee")
-
 private val instant: Instant =
     Instant.parse("2026-01-01T12:00:00Z")
 
-private suspend fun TestScope.withZigbeeIntegrationAdapter(
-    query: EntityQuery = FakeEntityQuery(),
-    publisher: FakeEntityEventPublisher = FakeEntityEventPublisher(),
-    block: suspend ReceiveTurbine<Event>.(FakeMqttClient, ZigbeeIntegrationAdapter) -> Unit,
-) {
-    val client = FakeMqttClient()
-
-    val adapter = ZigbeeIntegrationAdapter(
-        identifier = identifier,
-        client = client,
-        query = query,
-        publisher = publisher,
-        scope = backgroundScope,
-        clock = object : Clock {
-            override fun now(): Instant = instant
-        },
-    )
-
-    publisher.events.test {
-        try {
-            adapter.start()
-
-            expectThat(client.subscription.await())
-                .containsExactly("zigbee2mqtt/#")
-
-            block.invoke(this, client, adapter)
-        } finally {
-            adapter.stop()
-        }
-    }
-}
-
-private fun light(
+internal fun light(
     ieeeAddress: String = "0x943469fffeb3c843",
     friendlyName: String = "light.kitchen",
     supported: Boolean = true,
@@ -1669,7 +1625,7 @@ private fun light(
     }
 """.trimIndent()
 
-private fun thermostat(
+internal fun thermostat(
     ieeeAddress: String = "0xc09b9efffeadb91e",
     friendlyName: String = "thermostat.office",
     state: ZigbeeInterviewState = ZigbeeInterviewState.SUCCESSFUL,
@@ -1701,32 +1657,3 @@ private fun thermostat(
         }
     }
 """.trimIndent()
-
-internal class FakeEntityEventPublisher(
-    private val processor: suspend (Event) -> EntityEventPublisher.Result = {
-        EntityEventPublisher.Result.Accepted
-    },
-) : EntityEventPublisher {
-
-    private val channel = Channel<Event>(Channel.UNLIMITED)
-    val events: Flow<Event> = channel.receiveAsFlow()
-
-    override suspend fun publish(
-        event: Event,
-    ): EntityEventPublisher.Result =
-        processor(event).also {
-            channel.send(element = event)
-        }
-}
-
-private class FakeEntityQuery : EntityQuery {
-
-    private val entities = mutableMapOf<EntityIdentifier, Entity>()
-
-    fun register(entity: Entity) {
-        entities[entity.identifier] = entity
-    }
-
-    override suspend fun findByIdentifier(identifier: EntityIdentifier): Entity? =
-        entities[identifier]
-}

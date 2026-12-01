@@ -41,8 +41,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-val AggregateTest by testSuite(
-    name = "Aggregate tests",
+val EntityAggregateTest by testSuite(
+    name = "Entity aggregate tests",
 ) {
     val naming = EntityNaming(
         key = TranslationKey("living-room"),

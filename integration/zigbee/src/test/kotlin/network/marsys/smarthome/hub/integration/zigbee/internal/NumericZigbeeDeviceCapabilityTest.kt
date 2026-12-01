@@ -229,4 +229,108 @@ val NumericZigbeeDeviceCapabilityTest by testSuite(
                 .isNull()
         }
     }
+
+    testSuite(name = "Denormalizing numeric capability values") {
+        listOf(
+            0.0 to 0.0,
+            0.25 to 63.5,
+            0.5 to 127.0,
+            0.75 to 190.5,
+            1.0 to 254.0,
+        ).forEach { (normalized, expected) ->
+            test(name = "Denormalizing $normalized should result in $expected") {
+                expectThat(capability.denormalize(value = normalized))
+                    .isEqualTo(expected)
+            }
+        }
+
+        test(name = "Denormalizing a value should respect a non-zero minimum") {
+            val capability = capability.copy(
+                valueMin = 10.0,
+                valueMax = 110.0,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isEqualTo(60.0)
+        }
+
+        listOf(
+            -0.1,
+            1.1,
+            Double.NaN,
+            Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY,
+        ).forEach { value ->
+            test(name = "Denormalizing invalid value $value should return null") {
+                expectThat(capability.denormalize(value = value))
+                    .isNull()
+            }
+        }
+
+        test(name = "Denormalizing without a minimum should return null") {
+            val capability = capability.copy(
+                valueMin = null,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isNull()
+        }
+
+        test(name = "Denormalizing without a maximum should return null") {
+            val capability = capability.copy(
+                valueMax = null,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isNull()
+        }
+
+        test(name = "Denormalizing an empty range should return null") {
+            val capability = capability.copy(
+                valueMin = 100.0,
+                valueMax = 100.0,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isNull()
+        }
+
+        test(name = "Denormalizing a reversed range should return null") {
+            val capability = capability.copy(
+                valueMin = 254.0,
+                valueMax = 0.0,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isNull()
+        }
+
+        test(name = "Denormalizing a non-finite minimum should return null") {
+            val capability = capability.copy(
+                valueMin = Double.NEGATIVE_INFINITY,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isNull()
+        }
+
+        test(name = "Denormalizing a non-finite maximum should return null") {
+            val capability = capability.copy(
+                valueMax = Double.POSITIVE_INFINITY,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isNull()
+        }
+
+        test(name = "Denormalizing a non-finite range should return null") {
+            val capability = capability.copy(
+                valueMin = -Double.MAX_VALUE,
+                valueMax = Double.MAX_VALUE,
+            )
+
+            expectThat(capability.denormalize(value = 0.5))
+                .isNull()
+        }
+    }
 }

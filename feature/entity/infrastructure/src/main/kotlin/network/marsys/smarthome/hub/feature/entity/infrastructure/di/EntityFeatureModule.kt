@@ -1,5 +1,6 @@
 package network.marsys.smarthome.hub.feature.entity.infrastructure.di
 
+import kotlinx.coroutines.CoroutineScope
 import network.marsys.smarthome.hub.feature.entity.application.di.entityApplicationModule
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.FindEntity
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.GetEntities
@@ -13,9 +14,11 @@ import org.koin.dsl.bind
 import org.koin.dsl.binds
 import org.koin.dsl.module
 
-fun entityFeatureModule(): Module = module {
+fun entityFeatureModule(
+    entityCoroutineScope: CoroutineScope,
+): Module = module {
     singleOf(::InMemoryEventStore) binds arrayOf(EventStore::class, FindEntity::class, GetEntities::class)
     singleOf(::PlatformEntityUpdatePublisher) bind EntityUpdatePublisher::class
 
-    includes(entityApplicationModule())
+    includes(entityApplicationModule(entityCoroutineScope = entityCoroutineScope))
 }

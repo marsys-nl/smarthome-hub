@@ -16,6 +16,7 @@ internal class ExecuteEntityActionImpl(
     private val processor: ProcessEntityEvent,
     private val store: EventStore,
     private val synchronization: EntitySynchronization,
+    private val scheduler: EntityActionTimeoutScheduler,
 ) : ExecuteEntityAction {
     override suspend fun invoke(action: Entity.Action): ExecuteEntityAction.Result =
         synchronization.withLock(entity = action.entity) {
@@ -31,7 +32,8 @@ internal class ExecuteEntityActionImpl(
                 .apply(action = action)
                 .also { result ->
                     if (result is EntityActionDecision.Accepted) {
-                        store.append(*result.events.toTypedArray())
+                        store.append(result.accepted)
+                        scheduler.schedule(accepted = result.accepted)
                     }
                 }
         }.let {
@@ -41,17 +43,13 @@ internal class ExecuteEntityActionImpl(
     private suspend fun dispatch(decision: EntityActionDecision): ExecuteEntityAction.Result =
         when (decision) {
             is EntityActionDecision.Accepted -> {
-                val event = decision.events
-                    .filterIsInstance<EntityActionAccepted>()
-                    .single()
-
-                val result = dispatcher.dispatch(accepted = event)
+                val result = dispatcher.dispatch(accepted = decision.accepted)
 
                 when (result) {
                     is EntityActionDispatcher.Result.Unclaimed ->
                         processor.invoke(
                             event = EntityActionFailed(
-                                accepted = event,
+                                accepted = decision.accepted,
                                 occurredAt = Clock.System.now(),
                             ),
                         ).let {

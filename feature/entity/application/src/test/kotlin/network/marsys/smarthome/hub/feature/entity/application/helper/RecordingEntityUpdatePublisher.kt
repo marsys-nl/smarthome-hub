@@ -1,4 +1,4 @@
-package network.marsys.smarthome.hub.feature.entity.application
+package network.marsys.smarthome.hub.feature.entity.application.helper
 
 import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EntityUpdatePublisher
