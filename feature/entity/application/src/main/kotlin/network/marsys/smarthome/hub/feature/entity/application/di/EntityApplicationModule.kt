@@ -29,8 +29,7 @@ fun entityApplicationModule(
 
     single {
         ExecuteEntityActionImpl(
-            dispatcher = get(),
-            processor = get(),
+            preparer = get(),
             store = get(),
             synchronization = get(),
             scheduler = get(),

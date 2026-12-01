@@ -28,7 +28,7 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdate
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
-import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionExecutor
+import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionPreparer
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
 import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
@@ -51,14 +51,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val result = adapter.execute(
-                    action = onAction(
-                        identifier = EntityIdentifier("system.host"),
-                    ),
-                )
+                val action = OnOff.Toggle.On(entity = EntityIdentifier("system.host"))
+                val result = adapter.prepare(action = action)
 
                 expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.NotResponsible)
+                    .isA<IntegrationActionPreparer.Result.NotResponsible>()
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -79,14 +76,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val result = adapter.execute(
-                    action = onAction(
-                        identifier = EntityIdentifier("zigbee.0x0000000000000001"),
-                    ),
-                )
+                val action = OnOff.Toggle.On(entity = EntityIdentifier("zigbee.0x0000000000000001"))
+                val result = adapter.prepare(action = action)
 
                 expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.NotResponsible)
+                    .isEqualTo(IntegrationActionPreparer.Result.NotResponsible)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -107,12 +101,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val result = adapter.execute(
-                    action = onAction(),
+                adapter.prepareAndExecute(
+                    accepted = ZigbeeEntityActionFixture.accepted(
+                        action = ZigbeeEntityActionFixture.on(),
+                    ),
                 )
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -144,12 +137,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val result = adapter.execute(
-                    action = offAction(),
+                adapter.prepareAndExecute(
+                    accepted = ZigbeeEntityActionFixture.accepted(
+                        action = ZigbeeEntityActionFixture.off(),
+                    ),
                 )
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -186,12 +178,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val result = adapter.execute(
-                    action = onAction(),
+                adapter.prepareAndExecute(
+                    accepted = ZigbeeEntityActionFixture.accepted(
+                        action = ZigbeeEntityActionFixture.on(),
+                    ),
                 )
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -213,7 +204,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         }
     }
 
-    test(name = "Executing an action for a device that became unsupported should fail the action") {
+    test(name = "Preparing an action for a device that became unsupported should return unsupported") {
         runTest {
             val query = FakeEntityQuery().apply {
                 register(entity())
@@ -228,20 +219,12 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val action = onAction()
+                val action = OnOff.Toggle.On(
+                    entity = ZigbeeEntityActionFixture.identifier,
+                )
 
-                val result = adapter.execute(action = action)
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
-
-                expectThat(awaitItem())
-                    .isEqualTo(
-                        EntityActionFailed(
-                            accepted = action,
-                            occurredAt = instant,
-                        ),
-                    )
+                expectThat(adapter.prepare(action = action))
+                    .isEqualTo(IntegrationActionPreparer.Result.Unsupported)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -268,20 +251,12 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val action = onAction()
+                val action = OnOff.Toggle.On(
+                    entity = ZigbeeEntityActionFixture.identifier,
+                )
 
-                val result = adapter.execute(action = action)
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
-
-                expectThat(awaitItem())
-                    .isEqualTo(
-                        EntityActionFailed(
-                            accepted = action,
-                            occurredAt = instant,
-                        ),
-                    )
+                expectThat(adapter.prepare(action = action))
+                    .isEqualTo(IntegrationActionPreparer.Result.Unsupported)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -308,20 +283,12 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val action = onAction()
+                val action = OnOff.Toggle.On(
+                    entity = ZigbeeEntityActionFixture.identifier,
+                )
 
-                val result = adapter.execute(action = action)
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
-
-                expectThat(awaitItem())
-                    .isEqualTo(
-                        EntityActionFailed(
-                            accepted = action,
-                            occurredAt = instant,
-                        ),
-                    )
+                expectThat(adapter.prepare(action = action))
+                    .isEqualTo(IntegrationActionPreparer.Result.Unsupported)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -343,25 +310,13 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val action = acceptedAction(
-                    action = TargetTemperature.SetTargetTemperature(
-                        entity = EntityIdentifier("zigbee.0x943469fffeb3c843"),
-                        temperature = 22.0.celsius,
-                    ),
+                val action = TargetTemperature.SetTargetTemperature(
+                    entity = ZigbeeEntityActionFixture.identifier,
+                    temperature = 22.0.celsius,
                 )
 
-                val result = adapter.execute(action = action)
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
-
-                expectThat(awaitItem())
-                    .isEqualTo(
-                        EntityActionFailed(
-                            accepted = action,
-                            occurredAt = instant,
-                        ),
-                    )
+                expectThat(adapter.prepare(action = action))
+                    .isEqualTo(IntegrationActionPreparer.Result.Unsupported)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -383,20 +338,12 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val action = onAction()
+                val action = OnOff.Toggle.On(
+                    entity = ZigbeeEntityActionFixture.identifier,
+                )
 
-                val result = adapter.execute(action = action)
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
-
-                expectThat(awaitItem())
-                    .isEqualTo(
-                        EntityActionFailed(
-                            accepted = action,
-                            occurredAt = instant,
-                        ),
-                    )
+                expectThat(adapter.prepare(action = action))
+                    .isEqualTo(IntegrationActionPreparer.Result.Unsupported)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -422,18 +369,17 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                     throw PublishException("Failed to publish message")
                 }
 
-                val action = onAction()
+                val accepted = ZigbeeEntityActionFixture.accepted(
+                    action = ZigbeeEntityActionFixture.on(),
+                )
 
-                val result = adapter.execute(action = action)
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+                adapter.prepareAndExecute(accepted = accepted)
 
                 expectThat(awaitItem())
                     .isEqualTo(
                         EntityActionFailed(
-                            accepted = action,
-                            occurredAt = instant,
+                            accepted = accepted,
+                            occurredAt = ZigbeeEntityActionFixture.instant,
                         ),
                     )
 
@@ -461,16 +407,17 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                     throw PublishException("Failed to publish message")
                 }
 
-                val first = onAction()
+                val first = ZigbeeEntityActionFixture.accepted(
+                    action = ZigbeeEntityActionFixture.on(),
+                )
 
-                expectThat(adapter.execute(action = first))
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+                adapter.prepareAndExecute(accepted = first)
 
                 expectThat(awaitItem())
                     .isEqualTo(
                         EntityActionFailed(
                             accepted = first,
-                            occurredAt = instant,
+                            occurredAt = ZigbeeEntityActionFixture.instant,
                         ),
                     )
 
@@ -480,10 +427,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 client.onPublish = { _, _ -> }
 
-                val second = offAction()
-
-                expectThat(adapter.execute(action = second))
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+                adapter.prepareAndExecute(
+                    accepted = ZigbeeEntityActionFixture.accepted(
+                        action = ZigbeeEntityActionFixture.off(),
+                    ),
+                )
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -520,12 +468,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 runCurrent()
                 expectNoEvents()
 
-                val result = adapter.execute(
-                    action = onAction(),
+                adapter.prepareAndExecute(
+                    accepted = ZigbeeEntityActionFixture.accepted(
+                        action = ZigbeeEntityActionFixture.on(),
+                    ),
                 )
-
-                expectThat(result)
-                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -549,8 +496,54 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                         CapabilityUpdated(
                             identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
                             capability = OnOff(current = true),
-                            occurredAt = instant,
+                            occurredAt = ZigbeeEntityActionFixture.instant,
                         ),
+                    )
+
+                runCurrent()
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Preparing an action should not publish a command or entity event") {
+        runTest {
+            withZigbeeIntegrationAdapter { client, adapter ->
+                client.receive(light())
+
+                expectThat(awaitItem())
+                    .isA<EntityProvisioned>()
+
+                runCurrent()
+
+                val action = ZigbeeEntityActionFixture.on()
+
+                val prepared = expectThat(adapter.prepare(action = action))
+                    .isA<IntegrationActionPreparer.Result.Prepared>()
+                    .subject
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .filter { it.topic.endsWith("/set") }
+                    .isEmpty()
+
+                expectNoEvents()
+
+                prepared.execution.execute(
+                    accepted = ZigbeeEntityActionFixture.accepted(
+                        action = action,
+                    ),
+                )
+
+                expectThat(client.published)
+                    .filter { it.topic.endsWith("/set") }
+                    .single()
+                    .get(Message::payload)
+                    .isEqualTo(
+                        buildJsonObject {
+                            put("state", "ON")
+                        },
                     )
 
                 runCurrent()
@@ -560,30 +553,36 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
     }
 }
 
-private val instant: Instant =
-    Instant.parse("2026-01-01T12:00:00Z")
+private object ZigbeeEntityActionFixture {
+    val identifier = EntityIdentifier("zigbee.0x943469fffeb3c843")
 
-private fun acceptedAction(
-    action: Entity.Action,
-): EntityActionAccepted =
-    EntityActionAccepted(
-        action = action,
-        occurredAt = instant,
-    )
+    val instant: Instant =
+        Instant.parse("2026-01-01T12:00:00Z")
 
-private fun onAction(
-    identifier: EntityIdentifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
-): EntityActionAccepted =
-    acceptedAction(
-        action = OnOff.Toggle.On(entity = identifier),
-    )
+    fun on(): OnOff.Toggle.On =
+        OnOff.Toggle.On(entity = identifier)
 
-private fun offAction(
-    identifier: EntityIdentifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
-): EntityActionAccepted =
-    acceptedAction(
-        action = OnOff.Toggle.Off(entity = identifier),
-    )
+    fun off(): OnOff.Toggle.Off =
+        OnOff.Toggle.Off(entity = identifier)
+
+    fun accepted(
+        action: Entity.Action,
+    ): EntityActionAccepted =
+        EntityActionAccepted(
+            action = action,
+            occurredAt = instant,
+        )
+}
+
+private suspend fun IntegrationActionPreparer.prepareAndExecute(
+    accepted: EntityActionAccepted,
+) {
+    expectThat(prepare(action = accepted.action))
+        .isA<IntegrationActionPreparer.Result.Prepared>()
+        .subject
+        .execution
+        .execute(accepted = accepted)
+}
 
 fun Assertion.Builder<ByteArray>.isEqualTo(expected: JsonObject): Assertion.Builder<ByteArray> = assert(
     description = "is equal to {}",

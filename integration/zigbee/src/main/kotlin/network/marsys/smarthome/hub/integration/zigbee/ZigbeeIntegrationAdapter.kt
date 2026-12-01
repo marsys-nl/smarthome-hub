@@ -17,8 +17,6 @@ import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
-import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
-import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
@@ -26,7 +24,7 @@ import network.marsys.smarthome.hub.feature.integration.application.IntegrationA
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationLifecycleController
 import network.marsys.smarthome.hub.feature.integration.application.comparison.EntityStateComparator
 import network.marsys.smarthome.hub.feature.integration.application.comparison.LightStateComparator
-import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionExecutor
+import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionPreparer
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
 import network.marsys.smarthome.hub.feature.integration.domain.Integration
@@ -54,7 +52,7 @@ class ZigbeeIntegrationAdapter(
     private val query: EntityQuery,
     private val clock: Clock,
     scope: CoroutineScope,
-) : IntegrationAdapter, IntegrationActionExecutor {
+) : IntegrationAdapter, IntegrationActionPreparer {
     private val logger = KotlinLogging.logger { }
 
     private val json = Json {
@@ -95,56 +93,36 @@ class ZigbeeIntegrationAdapter(
 
     override val status: StateFlow<Integration.Status> = lifecycle.status
 
-    override suspend fun execute(action: EntityActionAccepted): IntegrationActionExecutor.Result {
-        val device = deviceFor(identifier = action.identifier)
-            ?: return IntegrationActionExecutor.Result.NotResponsible
+    override fun prepare(action: Entity.Action): IntegrationActionPreparer.Result {
+        val device = deviceFor(identifier = action.entity)
+            ?: return IntegrationActionPreparer.Result.NotResponsible
 
-        val command = commandFor(
-            device = device,
-            action = action.action,
+        val command = commandFor(device = device, action = action)
+            ?: return IntegrationActionPreparer.Result.Unsupported
+
+        return IntegrationActionPreparer.Result.Prepared(
+            execution = { accepted ->
+                try {
+                    client.publish(
+                        topic = "${configuration.baseTopic}/${command.device.friendlyName}/set",
+                        payload = command.payload
+                            .toString()
+                            .encodeToByteArray(),
+                    )
+                } catch (exception: PublishException) {
+                    logger.warn(exception) {
+                        "Failed to execute action for Zigbee device '${device.ieeeAddress}'."
+                    }
+
+                    publisher.publish(
+                        event = EntityActionFailed(
+                            accepted = accepted,
+                            occurredAt = clock.now(),
+                        ),
+                    )
+                }
+            },
         )
-
-        if (command == null) {
-            publisher.publish(
-                event = EntityActionFailed(
-                    accepted = action,
-                    occurredAt = clock.now(),
-                ),
-            )
-
-            return IntegrationActionExecutor.Result.Claimed
-        }
-
-        try {
-            client.publish(
-                topic = "${configuration.baseTopic}/${command.device.friendlyName}/set",
-                payload = command.payload
-                    .toString()
-                    .encodeToByteArray(),
-            )
-        } catch (exception: PublishException) {
-            logger.warn(exception) {
-                "Failed to execute action for Zigbee device '${device.ieeeAddress}'."
-            }
-
-            publisher.publish(
-                event = EntityActionFailed(
-                    accepted = action,
-                    occurredAt = clock.now(),
-                ),
-            )
-
-            return IntegrationActionExecutor.Result.Claimed
-        }
-
-//        publisher.publish(
-//            event = EntityActionCompleted(
-//                accepted = action,
-//                occurredAt = clock.now(),
-//            ),
-//        )
-
-        return IntegrationActionExecutor.Result.Claimed
     }
 
     override suspend fun start() = lifecycle.start()

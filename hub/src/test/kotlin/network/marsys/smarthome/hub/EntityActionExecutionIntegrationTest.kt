@@ -26,6 +26,7 @@ import network.marsys.smarthome.domain.capability.Capability
 import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
@@ -43,7 +44,7 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.entity.infrastructure.di.entityFeatureModule
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationAdapter
 import network.marsys.smarthome.hub.feature.integration.application.di.integrationApplicationModule
-import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionExecutor
+import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionPreparer
 import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationQueries
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.feature.integration.domain.Integration
@@ -110,6 +111,10 @@ val EntityActionExecutionIntegrationTest by testSuite(
                             }
                         }
 
+                        single<EntityEventPublisher> {
+                            publisher
+                        }
+
                         single<Clock> {
                             object : Clock {
                                 override fun now(): Instant = now
@@ -153,11 +158,14 @@ val EntityActionExecutionIntegrationTest by testSuite(
                     .isFalse()
 
                 // When: Request to turn on the light
-                execute.invoke(
+                val result = execute.invoke(
                     OnOff.Toggle.On(
                         entity = identifier,
                     ),
                 )
+
+                expectThat(result)
+                    .isA<ExecuteEntityAction.Result.Accepted>()
 
                 awaitEvent(
                     store = store,
@@ -221,11 +229,11 @@ private suspend fun awaitEvent(
         }
     }
 }
+
 private class TestActionIntegrationAdapter(
     private val entity: EntityIdentifier,
     private val publisher: EntityEventPublisher,
-) : IntegrationAdapter, IntegrationActionExecutor {
-
+) : IntegrationAdapter, IntegrationActionPreparer {
     override val identifier =
         IntegrationIdentifier("integration.test-action")
 
@@ -236,35 +244,27 @@ private class TestActionIntegrationAdapter(
     override suspend fun stop() = Unit
     override suspend fun restart() = Unit
 
-    override suspend fun execute(
-        action: EntityActionAccepted,
-    ): IntegrationActionExecutor.Result {
-        if (action.identifier != entity) {
-            return IntegrationActionExecutor.Result.NotResponsible
+    override fun prepare(action: Entity.Action): IntegrationActionPreparer.Result {
+        if (action.entity != entity) {
+            return IntegrationActionPreparer.Result.NotResponsible
         }
 
-        return when (action.action) {
-            is OnOff.Toggle.On -> {
-                publisher.publish(
-                    CapabilityUpdated(
-                        identifier = entity,
-                        capability = OnOff(current = true),
-                        occurredAt = Clock.System.now(),
-                    ),
+        return when (action) {
+            is OnOff.Toggle.On ->
+                IntegrationActionPreparer.Result.Prepared(
+                    execution = {
+                        publisher.publish(
+                            CapabilityUpdated(
+                                identifier = entity,
+                                capability = OnOff(current = true),
+                                occurredAt = Clock.System.now(),
+                            ),
+                        )
+                    },
                 )
-
-                publisher.publish(
-                    EntityActionCompleted(
-                        accepted = action,
-                        occurredAt = Clock.System.now(),
-                    ),
-                )
-
-                IntegrationActionExecutor.Result.Claimed
-            }
 
             else ->
-                IntegrationActionExecutor.Result.NotResponsible
+                IntegrationActionPreparer.Result.Unsupported
         }
     }
 }

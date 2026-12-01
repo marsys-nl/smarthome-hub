@@ -4,12 +4,11 @@ import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.api.expectThrows
 import dev.nmarsman.expect.assertions.contains
+import dev.nmarsman.expect.assertions.containsExactly
 import dev.nmarsman.expect.assertions.hasMessage
-import dev.nmarsman.expect.assertions.hasSize
 import dev.nmarsman.expect.assertions.isA
 import dev.nmarsman.expect.assertions.isEmpty
 import dev.nmarsman.expect.assertions.isEqualTo
-import dev.nmarsman.expect.assertions.last
 import dev.nmarsman.expect.assertions.single
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +24,7 @@ import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.OnOff
 import network.marsys.smarthome.domain.capability.TargetTemperature
+import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.EntityNaming
 import network.marsys.smarthome.domain.entity.Light
@@ -37,15 +37,13 @@ import network.marsys.smarthome.hub.feature.entity.application.helper.FixedClock
 import network.marsys.smarthome.hub.feature.entity.application.helper.RecordingActionEventProcessor
 import network.marsys.smarthome.hub.feature.entity.application.helper.actionExecutor
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ExecuteEntityAction
-import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EntityActionDispatcher
-import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EventStore
+import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EntityActionPreparer
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.EntityAggregate
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
-import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -61,22 +59,114 @@ val ExecuteEntityActionTest by testSuite(
     test(name = "Action is not executed when entity does not exist") {
         runTest {
             val store = FakeEventStore()
+            val preparer = FakeEntityActionPreparer()
 
             val processor = FakeEntityEventProcessor()
             val execute = ExecuteEntityActionImpl(
-                dispatcher = FakeEntityActionDispatcher(),
-                processor = processor,
+                preparer = preparer,
                 store = store,
                 synchronization = EntitySynchronization(),
                 scheduler = EntityActionTimeoutScheduler(
                     processor = processor,
-                    scope = this@test,
+                    scope = backgroundScope,
                     clock = clock,
                 ),
             )
 
             val action = OnOff.Toggle.On(
                 entity = EntityIdentifier("light.living-room"),
+            )
+
+            expectThat(execute.invoke(action = action))
+                .isEqualTo(ExecuteEntityAction.Result.NotFound)
+
+            expectThat(store.appended)
+                .isEmpty()
+
+            expectThat(preparer.prepared)
+                .isEmpty()
+
+            expectThat(preparer.executed)
+                .isEmpty()
+        }
+    }
+
+    test(name = "Accepted action produces an accepted event") {
+        runTest {
+            val identifier = EntityIdentifier("light.living-room")
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    EntityProvisioned(
+                        identifier = identifier,
+                        type = Light,
+                        naming = Light.naming(),
+                    ),
+                ),
+            )
+
+            val processor = FakeEntityEventProcessor()
+            val execute = ExecuteEntityActionImpl(
+                preparer = FakeEntityActionPreparer(),
+                store = store,
+                synchronization = EntitySynchronization(),
+                scheduler = EntityActionTimeoutScheduler(
+                    processor = processor,
+                    scope = backgroundScope,
+                    clock = clock,
+                ),
+            )
+
+            val action = OnOff.Toggle.On(
+                entity = identifier,
+            )
+
+            execute.invoke(action = action)
+
+            expectThat(store.appended)
+                .single()
+                .isA<EntityActionAccepted>()
+                .get(EntityActionAccepted::action)
+                .isEqualTo(action)
+        }
+    }
+
+    test(name = "Rejected action does not produce events") {
+        runTest {
+            val identifier = EntityIdentifier("light.living-room")
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    EntityProvisioned(
+                        identifier = identifier,
+                        type = Light,
+                        naming = Light.naming(),
+                    ),
+                    EntityDiscovered(
+                        identifier = identifier,
+                        state = Light.State.Known(
+                            onOff = required(OnOff(current = true)),
+                            brightness = optional(Brightness(current = 50.percent)),
+                        ),
+                    ),
+                ),
+            )
+
+            val processor = FakeEntityEventProcessor()
+            val execute = ExecuteEntityActionImpl(
+                preparer = FakeEntityActionPreparer(),
+                store = store,
+                synchronization = EntitySynchronization(),
+                scheduler = EntityActionTimeoutScheduler(
+                    processor = processor,
+                    scope = backgroundScope,
+                    clock = clock,
+                ),
+            )
+
+            val action = TargetTemperature.SetTargetTemperature(
+                entity = identifier,
+                temperature = 20.celsius,
             )
 
             execute.invoke(action = action)
@@ -86,337 +176,236 @@ val ExecuteEntityActionTest by testSuite(
         }
     }
 
-    test(name = "Accepted action produces an accepted event") {
-        val identifier = EntityIdentifier("light.living-room")
-
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
-                ),
-            ),
-        )
-
-        val processor = FakeEntityEventProcessor()
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = FakeEntityActionDispatcher(),
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
-
-        val action = OnOff.Toggle.On(
-            entity = identifier,
-        )
-
-        execute.invoke(action = action)
-
-        expectThat(store.appended)
-            .single()
-            .isA<EntityActionAccepted>()
-            .get(EntityActionAccepted::action)
-            .isEqualTo(action)
-    }
-
-    test(name = "Rejected action does not produce events") {
-        val identifier = EntityIdentifier("light.living-room")
-
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
-                ),
-                EntityDiscovered(
-                    identifier = identifier,
-                    state = Light.State.Known(
-                        onOff = required(OnOff(current = true)),
-                        brightness = optional(Brightness(current = 50.percent)),
-                    ),
-                ),
-            ),
-        )
-
-        val processor = FakeEntityEventProcessor()
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = FakeEntityActionDispatcher(),
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
-
-        val action = TargetTemperature.SetTargetTemperature(
-            entity = identifier,
-            temperature = 20.celsius,
-        )
-
-        execute.invoke(action = action)
-
-        expectThat(store.appended)
-            .isEmpty()
-    }
-
     test(name = "Duplicate pending action is not accepted twice") {
-        val identifier = EntityIdentifier("light.living-room")
+        runTest {
+            val identifier = EntityIdentifier("light.living-room")
 
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
-                ),
-            ),
-        )
-
-        val processor = FakeEntityEventProcessor()
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = FakeEntityActionDispatcher(),
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
-
-        val action = OnOff.Toggle.On(
-            entity = identifier,
-        )
-
-        execute.invoke(action = action)
-        execute.invoke(action = action)
-
-        expectThat(store.appended)
-            .single()
-    }
-
-    test(name = "Accepted action is dispatched") {
-        val identifier = EntityIdentifier("light.living-room")
-
-        val dispatcher = FakeEntityActionDispatcher()
-
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
-                ),
-            ),
-        )
-
-        val processor = FakeEntityEventProcessor()
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = dispatcher,
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
-
-        val action = OnOff.Toggle.On(
-            entity = identifier,
-        )
-
-        execute.invoke(action = action)
-
-        expectThat(dispatcher.dispatched)
-            .single()
-            .get(EntityActionAccepted::action)
-            .isEqualTo(action)
-    }
-
-    test(name = "Rejected action is not dispatched") {
-        val identifier = EntityIdentifier("light.living-room")
-
-        val dispatcher = FakeEntityActionDispatcher()
-
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
-                ),
-                EntityDiscovered(
-                    identifier = identifier,
-                    state = Light.State.Known(
-                        onOff = required(OnOff(current = true)),
-                        brightness = optional(Brightness(current = 50.percent)),
+            val store = FakeEventStore(
+                initial = listOf(
+                    EntityProvisioned(
+                        identifier = identifier,
+                        type = Light,
+                        naming = Light.naming(),
                     ),
                 ),
-            ),
-        )
+            )
 
-        val processor = FakeEntityEventProcessor()
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = dispatcher,
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
-
-        val action = TargetTemperature.SetTargetTemperature(
-            entity = identifier,
-            temperature = 20.celsius,
-        )
-
-        execute.invoke(action = action)
-
-        expectThat(dispatcher.dispatched)
-            .isEmpty()
-    }
-
-    test(name = "Action is dispatched after saving event") {
-        val identifier = EntityIdentifier("light.living-room")
-
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
+            val processor = FakeEntityEventProcessor()
+            val execute = ExecuteEntityActionImpl(
+                preparer = FakeEntityActionPreparer(),
+                store = store,
+                synchronization = EntitySynchronization(),
+                scheduler = EntityActionTimeoutScheduler(
+                    processor = processor,
+                    scope = backgroundScope,
+                    clock = clock,
                 ),
-            ),
-        )
+            )
 
-        val dispatcher = EntityActionDispatcher { accepted ->
-            val history = store.load(entity = accepted.action.entity)
+            val action = OnOff.Toggle.On(
+                entity = identifier,
+            )
 
-            expectThat(history)
-                .contains(accepted)
-
-            EntityActionDispatcher.Result.Claimed(count = 1)
-        }
-
-        val processor = FakeEntityEventProcessor()
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = dispatcher,
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
-
-        val action = OnOff.Toggle.On(
-            entity = identifier,
-        )
-
-        execute.invoke(action = action)
-    }
-
-    test(name = "Action is not dispatched when saving event fails") {
-        val identifier = EntityIdentifier("light.living-room")
-
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
-                ),
-            ),
-            appendingFailure = IllegalStateException("Some simulated failure occurred while appending events."),
-        )
-
-        val dispatcher = FakeEntityActionDispatcher()
-
-        val processor = FakeEntityEventProcessor()
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = dispatcher,
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
-
-        val action = OnOff.Toggle.On(
-            entity = identifier,
-        )
-
-        expectThrows<IllegalStateException> {
             execute.invoke(action = action)
-        }
+            execute.invoke(action = action)
 
-        expectThat(dispatcher.dispatched)
-            .isEmpty()
+            expectThat(store.appended)
+                .single()
+        }
     }
 
-    test(name = "Action is marked as failed when dispatching is unclaimed") {
-        val identifier = EntityIdentifier("light.living-room")
+    test(name = "Accepted action is prepared and executed") {
+        runTest {
+            val identifier = EntityIdentifier("light.living-room")
 
-        val store = FakeEventStore(
-            initial = listOf(
-                EntityProvisioned(
-                    identifier = identifier,
-                    type = Light,
-                    naming = Light.naming(),
+            val preparer = FakeEntityActionPreparer()
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    EntityProvisioned(
+                        identifier = identifier,
+                        type = Light,
+                        naming = Light.naming(),
+                    ),
                 ),
-            ),
-        )
+            )
 
-        val processor = FakeEntityEventProcessor()
-        val dispatcher = EntityActionDispatcher { accepted ->
-            EntityActionDispatcher.Result.Unclaimed
+            val processor = FakeEntityEventProcessor()
+            val execute = ExecuteEntityActionImpl(
+                preparer = preparer,
+                store = store,
+                synchronization = EntitySynchronization(),
+                scheduler = EntityActionTimeoutScheduler(
+                    processor = processor,
+                    scope = backgroundScope,
+                    clock = clock,
+                ),
+            )
+
+            val action = OnOff.Toggle.On(
+                entity = identifier,
+            )
+
+            execute.invoke(action = action)
+
+            expectThat(preparer.prepared)
+                .containsExactly(action)
+
+            expectThat(preparer.executed)
+                .single()
+                .get(EntityActionAccepted::action)
+                .isEqualTo(action)
         }
+    }
 
-        val execute = ExecuteEntityActionImpl(
-            dispatcher = dispatcher,
-            processor = processor,
-            store = store,
-            synchronization = EntitySynchronization(),
-            scheduler = EntityActionTimeoutScheduler(
-                processor = processor,
-                scope = this@test,
-                clock = clock,
-            ),
-        )
+    test(name = "Rejected action is neither prepared nor executed") {
+        runTest {
+            val identifier = EntityIdentifier("light.living-room")
 
-        val action = OnOff.Toggle.On(
-            entity = identifier,
-        )
+            val preparer = FakeEntityActionPreparer()
 
-        execute.invoke(action = action)
+            val store = FakeEventStore(
+                initial = listOf(
+                    EntityProvisioned(
+                        identifier = identifier,
+                        type = Light,
+                        naming = Light.naming(),
+                    ),
+                    EntityDiscovered(
+                        identifier = identifier,
+                        state = Light.State.Known(
+                            onOff = required(OnOff(current = true)),
+                            brightness = optional(Brightness(current = 50.percent)),
+                        ),
+                    ),
+                ),
+            )
 
-        expectThat(processor.processed)
-            .single()
-            .isA<EntityActionFailed>()
-            .get(EntityActionFailed::accepted)
-            .get(EntityActionAccepted::action)
-            .isEqualTo(action)
+            val processor = FakeEntityEventProcessor()
+            val execute = ExecuteEntityActionImpl(
+                preparer = preparer,
+                store = store,
+                synchronization = EntitySynchronization(),
+                scheduler = EntityActionTimeoutScheduler(
+                    processor = processor,
+                    scope = backgroundScope,
+                    clock = clock,
+                ),
+            )
+
+            val action = TargetTemperature.SetTargetTemperature(
+                entity = identifier,
+                temperature = 20.celsius,
+            )
+
+            execute.invoke(action = action)
+
+            expectThat(preparer.prepared)
+                .isEmpty()
+
+            expectThat(preparer.executed)
+                .isEmpty()
+        }
+    }
+
+    test(name = "Action is prepared before saving the event and executed afterwards") {
+        runTest {
+            val identifier = EntityIdentifier("light.living-room")
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    EntityProvisioned(
+                        identifier = identifier,
+                        type = Light,
+                        naming = Light.naming(),
+                    ),
+                ),
+            )
+
+            val executed = mutableListOf<EntityActionAccepted>()
+            val preparer = EntityActionPreparer { action ->
+                expectThat(store.appended)
+                    .isEmpty()
+
+                EntityActionPreparer.Result.Prepared(
+                    execution = { accepted ->
+                        expectThat(store.load(entity = action.entity))
+                            .contains(accepted)
+
+                        executed += accepted
+                    },
+                )
+            }
+
+            val processor = FakeEntityEventProcessor()
+            val execute = ExecuteEntityActionImpl(
+                preparer = preparer,
+                store = store,
+                synchronization = EntitySynchronization(),
+                scheduler = EntityActionTimeoutScheduler(
+                    processor = processor,
+                    scope = backgroundScope,
+                    clock = clock,
+                ),
+            )
+
+            val action = OnOff.Toggle.On(
+                entity = identifier,
+            )
+
+            expectThat(execute.invoke(action = action))
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(executed)
+                .single()
+                .get(EntityActionAccepted::action)
+                .isEqualTo(action)
+        }
+    }
+
+    test(name = "Action is not executed when saving event fails") {
+        runTest {
+            val identifier = EntityIdentifier("light.living-room")
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    EntityProvisioned(
+                        identifier = identifier,
+                        type = Light,
+                        naming = Light.naming(),
+                    ),
+                ),
+                appendingFailure = IllegalStateException("Some simulated failure occurred while appending events."),
+            )
+
+            val preparer = FakeEntityActionPreparer()
+
+            val processor = FakeEntityEventProcessor()
+            val execute = ExecuteEntityActionImpl(
+                preparer = preparer,
+                store = store,
+                synchronization = EntitySynchronization(),
+                scheduler = EntityActionTimeoutScheduler(
+                    processor = processor,
+                    scope = backgroundScope,
+                    clock = clock,
+                ),
+            )
+
+            val action = OnOff.Toggle.On(
+                entity = identifier,
+            )
+
+            expectThrows<IllegalStateException> {
+                execute.invoke(action = action)
+            }
+
+            expectThat(preparer.prepared)
+                .containsExactly(action)
+
+            expectThat(preparer.executed)
+                .isEmpty()
+        }
     }
 
     testSuite(
@@ -445,8 +434,8 @@ val ExecuteEntityActionTest by testSuite(
                     store = store,
                     processor = processor,
                     timeout = timeout,
-                    dispatch = { _ ->
-                        EntityActionDispatcher.Result.Claimed(count = 1)
+                    prepare = { _ ->
+                        EntityActionPreparer.Result.Prepared(execution = { })
                     },
                 )
 
@@ -539,20 +528,24 @@ val ExecuteEntityActionTest by testSuite(
             }
         }
 
-        test(name = "An action timeout should elapse while the action is still being dispatched") {
+        test(name = "An action timeout should elapse while the action is still being executed") {
             runTest {
                 val store = FakeEventStore(initial = listOf(provisioned))
                 val processor = RecordingActionEventProcessor()
 
-                val dispatched = CompletableDeferred<EntityActionAccepted>()
+                val started = CompletableDeferred<EntityActionAccepted>()
 
                 val executor = actionExecutor(
                     store = store,
                     processor = processor,
                     timeout = timeout,
-                    dispatch = { accepted ->
-                        dispatched.complete(accepted)
-                        awaitCancellation()
+                    prepare = {
+                        EntityActionPreparer.Result.Prepared(
+                            execution = { accepted ->
+                                started.complete(accepted)
+                                awaitCancellation()
+                            },
+                        )
                     },
                 )
 
@@ -563,7 +556,7 @@ val ExecuteEntityActionTest by testSuite(
                 try {
                     runCurrent()
 
-                    val accepted = dispatched.await()
+                    val accepted = started.await()
 
                     expectThat(store.load(entity = identifier))
                         .contains(accepted)
@@ -593,15 +586,19 @@ val ExecuteEntityActionTest by testSuite(
                 val store = FakeEventStore(initial = listOf(provisioned))
                 val processor = RecordingActionEventProcessor()
 
-                val dispatched = CompletableDeferred<EntityActionAccepted>()
+                val started = CompletableDeferred<EntityActionAccepted>()
 
                 val executor = actionExecutor(
                     store = store,
                     processor = processor,
                     timeout = timeout,
-                    dispatch = { accepted ->
-                        dispatched.complete(accepted)
-                        awaitCancellation()
+                    prepare = {
+                        EntityActionPreparer.Result.Prepared(
+                            execution = { accepted ->
+                                started.complete(accepted)
+                                awaitCancellation()
+                            },
+                        )
                     },
                 )
 
@@ -611,7 +608,7 @@ val ExecuteEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val accepted = dispatched.await()
+                val accepted = started.await()
 
                 execution.cancelAndJoin()
 
@@ -629,7 +626,7 @@ val ExecuteEntityActionTest by testSuite(
             }
         }
 
-        test(name = "Failing to dispatch an accepted action should not prevent its timeout") {
+        test(name = "Failing to execute an accepted action should not prevent its timeout") {
             runTest {
                 val store = FakeEventStore(initial = listOf(provisioned))
                 val processor = RecordingActionEventProcessor()
@@ -638,13 +635,17 @@ val ExecuteEntityActionTest by testSuite(
                     store = store,
                     processor = processor,
                     timeout = timeout,
-                    dispatch = {
-                        throw IllegalStateException("Dispatch failed.")
+                    prepare = {
+                        EntityActionPreparer.Result.Prepared(
+                            execution = {
+                                throw IllegalStateException("Execution failed.")
+                            },
+                        )
                     },
                 )
 
                 expectThrows<IllegalStateException> { executor.invoke(action) }
-                    .hasMessage("Dispatch failed.")
+                    .hasMessage("Execution failed.")
 
                 val accepted = store.load(entity = identifier)
                     .filterIsInstance<EntityActionAccepted>()
@@ -662,7 +663,50 @@ val ExecuteEntityActionTest by testSuite(
             }
         }
 
-        test(name = "Executing an unclaimed action should still schedule a timeout") {
+        for ((preparation, expected) in listOf(
+            EntityActionPreparer.Result.Unclaimed to ExecuteEntityAction.Result.NotFound,
+            EntityActionPreparer.Result.Unsupported to ExecuteEntityAction.Result.Rejected(
+                reason = EntityActionDecision.Reason.Unsupported,
+            ),
+            EntityActionPreparer.Result.Ambiguous to ExecuteEntityAction.Result.Rejected(
+                reason = EntityActionDecision.Reason.Unsupported,
+            ),
+        )) {
+            test(name = "Preparation returning $preparation should not accept an action or schedule a timeout") {
+                runTest {
+                    val store = FakeEventStore(initial = listOf(provisioned))
+                    val processor = RecordingActionEventProcessor()
+
+                    val executor = actionExecutor(
+                        store = store,
+                        processor = processor,
+                        timeout = timeout,
+                        prepare = { preparation },
+                    )
+
+                    expectThat(executor.invoke(action))
+                        .isEqualTo(expected)
+
+                    expectThat(store.load(entity = identifier).toList())
+                        .isEqualTo(listOf(provisioned))
+
+                    expectThat(processor.processed)
+                        .isEmpty()
+
+                    runCurrent()
+                    advanceTimeBy(timeout)
+                    runCurrent()
+
+                    expectThat(processor.processed)
+                        .isEmpty()
+
+                    expectThat(store.load(entity = identifier).toList())
+                        .isEqualTo(listOf(provisioned))
+                }
+            }
+        }
+
+        test(name = "Failing to prepare an action should not accept it or schedule a timeout") {
             runTest {
                 val store = FakeEventStore(initial = listOf(provisioned))
                 val processor = RecordingActionEventProcessor()
@@ -671,34 +715,23 @@ val ExecuteEntityActionTest by testSuite(
                     store = store,
                     processor = processor,
                     timeout = timeout,
-                    dispatch = {
-                        EntityActionDispatcher.Result.Unclaimed
+                    prepare = {
+                        throw IllegalStateException("Preparation failed.")
                     },
                 )
 
-                expectThat(executor.invoke(action))
-                    .isEqualTo(ExecuteEntityAction.Result.NotFound)
-
-                val accepted = store.load(entity = identifier)
-                    .filterIsInstance<EntityActionAccepted>()
-                    .single()
-
-                expectThat(processor.processed)
-                    .single()
-                    .isA<EntityActionFailed>()
-                    .get(EntityActionFailed::accepted)
-                    .isEqualTo(accepted)
+                expectThrows<IllegalStateException> { executor.invoke(action) }
+                    .hasMessage("Preparation failed.")
 
                 runCurrent()
                 advanceTimeBy(timeout)
                 runCurrent()
 
+                expectThat(store.load(entity = identifier).toList())
+                    .isEqualTo(listOf(provisioned))
+
                 expectThat(processor.processed)
-                    .hasSize(2)
-                    .last()
-                    .isA<EntityActionFailed>()
-                    .get(EntityActionFailed::accepted)
-                    .isEqualTo(accepted)
+                    .isEmpty()
             }
         }
 
@@ -713,13 +746,12 @@ val ExecuteEntityActionTest by testSuite(
                     synchronization = synchronization,
                 )
 
-                val dispatcher = EntityActionDispatcher {
-                    EntityActionDispatcher.Result.Claimed(count = 1)
+                val preparer = EntityActionPreparer {
+                    EntityActionPreparer.Result.Prepared(execution = { })
                 }
 
                 val executor = ExecuteEntityActionImpl(
-                    dispatcher = dispatcher,
-                    processor = processor,
+                    preparer = preparer,
                     store = store,
                     synchronization = synchronization,
                     scheduler = EntityActionTimeoutScheduler(
@@ -756,11 +788,17 @@ val ExecuteEntityActionTest by testSuite(
     }
 }
 
-private class FakeEntityActionDispatcher : EntityActionDispatcher {
-    val dispatched = mutableListOf<EntityActionAccepted>()
+private class FakeEntityActionPreparer : EntityActionPreparer {
+    val prepared = mutableListOf<Entity.Action>()
+    val executed = mutableListOf<EntityActionAccepted>()
 
-    override suspend fun dispatch(accepted: EntityActionAccepted): EntityActionDispatcher.Result {
-        dispatched += accepted
-        return EntityActionDispatcher.Result.Claimed(count = 1)
+    override fun prepare(action: Entity.Action): EntityActionPreparer.Result {
+        prepared += action
+
+        return EntityActionPreparer.Result.Prepared(
+            execution = { accepted ->
+                executed += accepted
+            },
+        )
     }
 }
