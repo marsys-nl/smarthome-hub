@@ -137,13 +137,6 @@ class ZigbeeIntegrationAdapter(
             return IntegrationActionExecutor.Result.Claimed
         }
 
-//        publisher.publish(
-//            event = EntityActionCompleted(
-//                accepted = action,
-//                occurredAt = clock.now(),
-//            ),
-//        )
-
         return IntegrationActionExecutor.Result.Claimed
     }
 

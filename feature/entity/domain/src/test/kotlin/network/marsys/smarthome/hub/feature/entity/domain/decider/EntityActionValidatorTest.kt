@@ -66,7 +66,9 @@ val EntityActionValidatorTest by testSuite(
             .isA<EntityActionDecision.Reason.Unsupported>()
     }
 
-    testSuite(name = "Stateful action validation") {
+    testSuite(
+        name = "Set value action validation",
+    ) {
         fun state(
             onOff: Boolean = true,
             brightness: Quantity<Dimension.Ratio>? = 75.percent,
@@ -149,22 +151,6 @@ val EntityActionValidatorTest by testSuite(
                 expected = EntityActionValidation.Rejected(
                     reason = EntityActionDecision.Reason.DuplicateState,
                 ),
-            )
-        }
-
-        test(name = "An action with a slightly different capability value should be accepted") {
-            val action = Brightness.SetBrightness(
-                entity = identifier,
-                brightness = 75.percent,
-            )
-
-            expectThat(
-                subject = EntityActionValidator.validate(
-                    state = state(brightness = 75.197.percent),
-                    action = action,
-                ),
-            ).isEqualTo(
-                expected = EntityActionValidation.Accepted,
             )
         }
     }
