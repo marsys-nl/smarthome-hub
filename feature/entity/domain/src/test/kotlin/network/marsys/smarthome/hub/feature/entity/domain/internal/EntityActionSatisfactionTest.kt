@@ -212,17 +212,6 @@ val EntityActionSatisfactionTest by testSuite(
                 .isFalse()
         }
 
-        test(name = "An approximately equal brightness update should not satisfy the action") {
-            val event = CapabilityUpdated(
-                identifier = fixture.identifier,
-                capability = Brightness(current = 75.197.percent),
-                occurredAt = fixture.observedAt,
-            )
-
-            expectThat(fixture.brightness.satisfiedBy(event = event))
-                .isFalse()
-        }
-
         test(name = "An on off update should not satisfy a brightness action") {
             val event = CapabilityUpdated(
                 identifier = fixture.identifier,

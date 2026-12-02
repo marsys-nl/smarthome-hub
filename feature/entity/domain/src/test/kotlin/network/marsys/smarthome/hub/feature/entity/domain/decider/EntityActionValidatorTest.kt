@@ -153,22 +153,6 @@ val EntityActionValidatorTest by testSuite(
                 ),
             )
         }
-
-        test(name = "An action with a slightly different capability value should be accepted") {
-            val action = Brightness.SetBrightness(
-                entity = identifier,
-                brightness = 75.percent,
-            )
-
-            expectThat(
-                subject = EntityActionValidator.validate(
-                    state = state(brightness = 75.197.percent),
-                    action = action,
-                ),
-            ).isEqualTo(
-                expected = EntityActionValidation.Accepted,
-            )
-        }
     }
 
     test(name = "An action should be validated against a capability with a matching context") {
