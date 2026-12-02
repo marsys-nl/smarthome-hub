@@ -29,17 +29,20 @@ internal sealed interface EntityActionValidator<E : Entity> {
             }
         }
 
-        fun validate(state: Entity.State, action: Capability.Action.Stateful<*>): EntityActionValidation {
+        fun <T : Any, S : Capability<T, S>> validate(
+            state: Entity.State,
+            action: Capability.Action.SetValue<T, S>,
+        ): EntityActionValidation {
             if (state is Entity.State.Unknown) {
                 return EntityActionValidation.Accepted
             }
 
-            val current = state.find(action.desired.type with action.desired.context)
+            val current = state.get(action.type with action.context)
                 ?: return EntityActionValidation.Rejected(
                     reason = EntityActionDecision.Reason.Unsupported,
                 )
 
-            return if (current.matches(other = action.desired)) {
+            return if (current.matches(other = action.value)) {
                 EntityActionValidation.Rejected(
                     reason = EntityActionDecision.Reason.DuplicateState,
                 )

@@ -66,7 +66,9 @@ val EntityActionValidatorTest by testSuite(
             .isA<EntityActionDecision.Reason.Unsupported>()
     }
 
-    testSuite(name = "Stateful action validation") {
+    testSuite(
+        name = "Set value action validation",
+    ) {
         fun state(
             onOff: Boolean = true,
             brightness: Quantity<Dimension.Ratio>? = 75.percent,
