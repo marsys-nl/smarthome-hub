@@ -36,12 +36,14 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdate
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionSuperseded
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityBecameUnavailable
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 val EntityEventProcessorTest by testSuite(
@@ -690,6 +692,246 @@ val EntityEventProcessorTest by testSuite(
             val event = EntityActionFailed(
                 accepted = accepted,
                 occurredAt = instant,
+            )
+
+            val result = processor.invoke(event = event)
+
+            expectThat(result)
+                .isA<ProcessEntityEvent.Result.Ignored>()
+        }
+
+        test(name = "Processing an action superseded event gets accepted when there is a matching pending action.") {
+            val instant = Clock.System.now()
+            val accepted = EntityActionAccepted(
+                action = OnOff.Toggle.On(
+                    entity = identifier,
+                ),
+                occurredAt = instant.minus(1.minutes),
+            )
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    provisioned,
+                    accepted,
+                ),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = EntityActionSuperseded(
+                accepted = accepted,
+                occurredAt = instant,
+            )
+
+            val result = processor.invoke(event = event)
+
+            expectThat(result)
+                .isA<ProcessEntityEvent.Result.Accepted>()
+        }
+
+        test(name = "Processing an action superseded event gets ignored when there is no matching pending action.") {
+            val instant = Clock.System.now()
+            val accepted = EntityActionAccepted(
+                action = OnOff.Toggle.On(
+                    entity = identifier,
+                ),
+                occurredAt = instant.minus(1.minutes),
+            )
+
+            val store = FakeEventStore(initial = listOf(provisioned))
+            val publisher = RecordingEntityUpdatePublisher()
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = EntityActionSuperseded(
+                accepted = accepted,
+                occurredAt = instant,
+            )
+
+            val result = processor.invoke(event = event)
+
+            expectThat(result)
+                .isA<ProcessEntityEvent.Result.Ignored>()
+        }
+
+        test(name = "Processing an action superseded event gets ignored when the action is already completed.") {
+            val instant = Clock.System.now()
+            val accepted = EntityActionAccepted(
+                action = OnOff.Toggle.On(
+                    entity = identifier,
+                ),
+                occurredAt = instant.minus(1.minutes),
+            )
+
+            val completed = EntityActionCompleted(
+                accepted = accepted,
+                occurredAt = instant.minus(30.seconds),
+            )
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    provisioned,
+                    accepted,
+                    completed,
+                ),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = EntityActionSuperseded(
+                accepted = accepted,
+                occurredAt = instant,
+            )
+
+            val result = processor.invoke(event = event)
+
+            expectThat(result)
+                .isA<ProcessEntityEvent.Result.Ignored>()
+        }
+
+        test(name = "Processing an action superseded event gets ignored when the action is already superseded.") {
+            val instant = Clock.System.now()
+            val accepted = EntityActionAccepted(
+                action = OnOff.Toggle.On(
+                    entity = identifier,
+                ),
+                occurredAt = instant.minus(1.minutes),
+            )
+
+            val superseded = EntityActionSuperseded(
+                accepted = accepted,
+                occurredAt = instant.minus(30.seconds),
+            )
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    provisioned,
+                    accepted,
+                    superseded,
+                ),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = EntityActionSuperseded(
+                accepted = accepted,
+                occurredAt = instant,
+            )
+
+            val result = processor.invoke(event = event)
+
+            expectThat(result)
+                .isA<ProcessEntityEvent.Result.Ignored>()
+        }
+
+        test(name = "Processing an action completed event gets ignored when the completed is late.") {
+            val instant = Clock.System.now()
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.percent,
+            )
+
+            val first = EntityActionAccepted(
+                action = action,
+                occurredAt = instant.minus(5.minutes),
+            )
+
+            val superseded = EntityActionSuperseded(
+                accepted = first,
+                occurredAt = instant.minus(4.minutes),
+            )
+
+            val second = EntityActionAccepted(
+                action = action,
+                occurredAt = instant.minus(3.minutes),
+            )
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    provisioned,
+                    first,
+                    superseded,
+                    second,
+                ),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = EntityActionCompleted(
+                accepted = first,
+                occurredAt = instant.minus(2.minutes),
+            )
+
+            val result = processor.invoke(event = event)
+
+            expectThat(result)
+                .isA<ProcessEntityEvent.Result.Ignored>()
+        }
+
+        test(name = "Processing an action completed event gets ignored when the completed is late.") {
+            val instant = Clock.System.now()
+            val action = Brightness.SetBrightness(
+                entity = identifier,
+                brightness = 50.percent,
+            )
+
+            val first = EntityActionAccepted(
+                action = action,
+                occurredAt = instant.minus(5.minutes),
+            )
+
+            val superseded = EntityActionSuperseded(
+                accepted = first,
+                occurredAt = instant.minus(4.minutes),
+            )
+
+            val second = EntityActionAccepted(
+                action = action,
+                occurredAt = instant.minus(3.minutes),
+            )
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    provisioned,
+                    first,
+                    superseded,
+                    second,
+                ),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+            )
+
+            val event = EntityActionFailed(
+                accepted = first,
+                occurredAt = instant.minus(2.minutes),
             )
 
             val result = processor.invoke(event = event)

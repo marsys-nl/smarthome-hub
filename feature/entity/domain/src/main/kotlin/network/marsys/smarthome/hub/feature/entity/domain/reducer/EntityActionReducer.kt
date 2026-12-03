@@ -5,6 +5,7 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAcce
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionEvent
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFinished
 
 object EntityActionReducer {
     fun reduce(
@@ -18,19 +19,11 @@ object EntityActionReducer {
                         acceptedAt = event.occurredAt,
                     )
 
-                is EntityActionCompleted ->
-                    pending.without(accepted = event.accepted)
-
-                is EntityActionFailed ->
-                    pending.without(accepted = event.accepted)
+                is EntityActionFinished ->
+                    pending.filterNot { pending ->
+                        pending.action == event.accepted.action &&
+                            pending.acceptedAt == event.accepted.occurredAt
+                    }
             }
-        }
-
-    private fun List<PendingAction>.without(
-        accepted: EntityActionAccepted,
-    ): List<PendingAction> =
-        filterNot { pending ->
-            pending.action == accepted.action &&
-                pending.acceptedAt == accepted.occurredAt
         }
 }
