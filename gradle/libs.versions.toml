@@ -1,5 +1,5 @@
 [versions]
-smarthome-api = "2026.11"
+smarthome-api = "2026.12-SNAPSHOT"
 smarthome-domain = "2026.12-SNAPSHOT"
 smarthome-hub = "2026.12-SNAPSHOT"
 
