@@ -10,7 +10,7 @@ import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.helper.brightness
 import network.marsys.smarthome.hub.integration.zigbee.helper.onOff
-import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.ZigbeeOnOffMapper
+import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.capability.ZigbeeOnOffMapper
 
 val CompositeZigbeeDeviceCapabilityTest by testSuite(
     name = "Composite Zigbee device capability tests",

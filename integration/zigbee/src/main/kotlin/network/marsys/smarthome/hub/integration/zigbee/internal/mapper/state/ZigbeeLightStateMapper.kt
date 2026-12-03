@@ -7,7 +7,7 @@ import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
 import network.marsys.smarthome.hub.integration.zigbee.internal.feature
-import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.ZigbeeOnOffMapper
+import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.capability.ZigbeeOnOffMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.capability.ZigbeeBrightnessMapper
 
 internal object ZigbeeLightStateMapper : ZigbeeEntityStateMapper<Light.State.Known> {

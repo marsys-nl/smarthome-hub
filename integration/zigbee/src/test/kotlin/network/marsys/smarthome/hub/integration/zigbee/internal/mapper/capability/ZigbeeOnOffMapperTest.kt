@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import network.marsys.smarthome.domain.capability.OnOff
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
-import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.ZigbeeOnOffMapper
 
 val ZigbeeOnOffMapperTest by testSuite(
     name = "Zigbee on-off mapper tests",
