@@ -5,23 +5,6 @@ config:
   # when writing own rules with new properties, exclude the property path e.g.: ['my_rule_set', '.*>.*>[my_property]']
   excludes: []
 
-processors:
-  active: true
-  exclude:
-  #  - 'DetektProgressListener'
-  # - 'KtFileCountProcessor'
-  # - 'PackageCountProcessor'
-  # - 'ClassCountProcessor'
-  # - 'FunctionCountProcessor'
-  # - 'PropertyCountProcessor'
-  # - 'ProjectComplexityProcessor'
-  # - 'ProjectCognitiveComplexityProcessor'
-  # - 'ProjectLLOCProcessor'
-  # - 'ProjectCLOCProcessor'
-  # - 'ProjectLOCProcessor'
-  # - 'ProjectSLOCProcessor'
-  # - 'LicenseHeaderLoaderExtension'
-
 console-reports:
   active: true
   exclude:
@@ -63,10 +46,6 @@ naming:
     VariableNaming:
         privateVariablePattern: '[a-z][A-Za-z0-9]*'
 
-performance:
-    CouldBeSequence:
-        allowedOperations: 2
-
 potential-bugs:
     CastNullableToNonNullableType:
         ignorePlatformTypes: true
@@ -77,9 +56,13 @@ potential-bugs:
         allowSingleParamUse: false
         ignoreArgumentsMatchingNames: false
 
-style:
+standard-library:
     AlsoCouldBeApply:
         active: false
+    CouldBeSequence:
+        allowedOperations: 2
+
+style:
     BracesOnIfStatements:
         singleLine: 'always'
         multiLine: 'always'
@@ -107,3 +90,5 @@ style:
         ignoreRanges: true
     MaxChainedCallsOnSameLine:
         maxChainedCalls: 3
+    OneTopLevelClassOrObjectPerFile:
+        active: false
