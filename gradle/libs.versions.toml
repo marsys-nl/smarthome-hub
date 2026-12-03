@@ -5,7 +5,7 @@ smarthome-hub = "2026.12-SNAPSHOT"
 
 buildconfig = "6.1.2"
 
-detekt = "2.0.0-alpha.6"
+detekt = "2.0.0-alpha.7"
 
 eclipse-paho-mqtt = "1.2.5"
 
