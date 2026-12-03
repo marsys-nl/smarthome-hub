@@ -2,6 +2,8 @@ package network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state
 
 import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThat
+import dev.nmarsman.expect.assertions.containsExactly
+import dev.nmarsman.expect.assertions.isEmpty
 import dev.nmarsman.expect.assertions.isEqualTo
 import dev.nmarsman.expect.assertions.isNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -250,5 +252,132 @@ val ZigbeeLightStateMapperTest by testSuite(
 
         expectThat(ZigbeeLightStateMapper.map(device, state))
             .isNull()
+    }
+
+    testSuite(
+        name = "Capability observation",
+    ) {
+        val device = light()
+
+        test(name = "All observed capabilities should be returned") {
+            val state = mapOf(
+                "state" to JsonPrimitive("ON"),
+                "brightness" to JsonPrimitive(127),
+            )
+
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device,
+                state = state,
+            )
+
+            expectThat(capabilities)
+                .containsExactly(
+                    OnOff(current = true),
+                    Brightness(current = 50.percent),
+                )
+        }
+
+        test(name = "OnOff can be observed independently") {
+            val state = mapOf(
+                "state" to JsonPrimitive("OFF"),
+            )
+
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device,
+                state = state,
+            )
+
+            expectThat(capabilities)
+                .containsExactly(
+                    OnOff(current = false),
+                )
+        }
+
+        test(name = "Brightness can be observed independently") {
+            val state = mapOf(
+                "brightness" to JsonPrimitive(127),
+            )
+
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device,
+                state = state,
+            )
+
+            expectThat(capabilities)
+                .containsExactly(
+                    Brightness(current = 50.percent),
+                )
+        }
+
+        test(name = "No capabilities should be observed from an empty state") {
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device,
+                state = emptyMap(),
+            )
+
+            expectThat(capabilities)
+                .isEmpty()
+        }
+
+        test(name = "Unrelated state properties should not produce observations") {
+            val state = mapOf(
+                "linkquality" to JsonPrimitive(150),
+            )
+
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device,
+                state = state,
+            )
+
+            expectThat(capabilities)
+                .isEmpty()
+        }
+
+        test(name = "An invalid OnOff value should not prevent brightness observation") {
+            val state = mapOf(
+                "state" to JsonPrimitive("INVALID"),
+                "brightness" to JsonPrimitive(127),
+            )
+
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device,
+                state = state,
+            )
+
+            expectThat(capabilities)
+                .containsExactly(
+                    Brightness(current = 50.percent),
+                )
+        }
+
+        test(name = "An invalid brightness value should not prevent OnOff observation") {
+            val state = mapOf(
+                "state" to JsonPrimitive("ON"),
+                "brightness" to JsonPrimitive(255),
+            )
+
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device,
+                state = state,
+            )
+
+            expectThat(capabilities)
+                .containsExactly(
+                    OnOff(current = true),
+                )
+        }
+
+        test(name = "No capabilities should be observed without a device definition") {
+            val capabilities = ZigbeeLightStateMapper.capabilities(
+                device = device.copy(definition = null),
+                state = mapOf(
+                    "state" to JsonPrimitive("ON"),
+                    "brightness" to JsonPrimitive(127),
+                ),
+            )
+
+            expectThat(capabilities)
+                .isEmpty()
+        }
     }
 }
