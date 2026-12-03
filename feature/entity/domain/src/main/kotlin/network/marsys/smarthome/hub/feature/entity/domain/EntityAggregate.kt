@@ -6,6 +6,7 @@ import network.marsys.smarthome.hub.feature.entity.domain.decider.EntityActionVa
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionEvent
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionSuperseded
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.entity.domain.internal.EntityActionSatisfaction.satisfiedBy
 import network.marsys.smarthome.hub.feature.entity.domain.reducer.EntityActionReducer
@@ -35,20 +36,39 @@ class EntityAggregate(
             )
         }
 
-        return when (val validation = EntityActionValidator.validate(entity, action)) {
-            is EntityActionValidation.Accepted ->
-                EntityActionDecision.Accepted(
-                    accepted = EntityActionAccepted(
-                        action = action,
-                        occurredAt = occurredAt,
-                    ),
-                )
-
-            is EntityActionValidation.Rejected ->
-                EntityActionDecision.Rejected(
-                    reason = validation.reason,
-                )
+        val conflicting = pending.filter {
+            it.action.conflictsWith(other = action)
         }
+
+        when (val validation = EntityActionValidator.validate(entity, action)) {
+            is EntityActionValidation.Rejected ->
+                if (
+                    validation.reason != EntityActionDecision.Reason.DuplicateState ||
+                    conflicting.isEmpty()
+                ) {
+                    return EntityActionDecision.Rejected(
+                        reason = validation.reason,
+                    )
+                }
+
+            is EntityActionValidation.Accepted -> Unit
+        }
+
+        return EntityActionDecision.Accepted(
+            accepted = EntityActionAccepted(
+                action = action,
+                occurredAt = occurredAt,
+            ),
+            superseded = conflicting.map { pending ->
+                EntityActionSuperseded(
+                    accepted = EntityActionAccepted(
+                        action = pending.action,
+                        occurredAt = pending.acceptedAt,
+                    ),
+                    occurredAt = occurredAt,
+                )
+            },
+        )
     }
 
     fun completeActionsFor(event: Event): List<EntityActionCompleted> {

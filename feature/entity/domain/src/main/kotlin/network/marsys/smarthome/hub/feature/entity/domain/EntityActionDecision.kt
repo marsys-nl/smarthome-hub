@@ -1,11 +1,17 @@
 package network.marsys.smarthome.hub.feature.entity.domain
 
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionEvent
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionSuperseded
 
 sealed interface EntityActionDecision {
     data class Accepted(
         val accepted: EntityActionAccepted,
-    ) : EntityActionDecision
+        val superseded: List<EntityActionSuperseded> = emptyList(),
+    ) : EntityActionDecision {
+        val events: List<EntityActionEvent>
+            get() = superseded + accepted
+    }
 
     data class Rejected(
         val reason: Reason,

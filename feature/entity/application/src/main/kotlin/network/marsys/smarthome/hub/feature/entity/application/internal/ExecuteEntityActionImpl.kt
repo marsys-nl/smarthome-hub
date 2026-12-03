@@ -30,10 +30,10 @@ internal class ExecuteEntityActionImpl(
 
             EntityAggregate(history = history)
                 .apply(action = action)
-                .also { result ->
-                    if (result is EntityActionDecision.Accepted) {
-                        store.append(result.accepted)
-                        scheduler.schedule(accepted = result.accepted)
+                .also { decision ->
+                    if (decision is EntityActionDecision.Accepted) {
+                        store.append(*decision.events.toTypedArray())
+                        scheduler.schedule(accepted = decision.accepted)
                     }
                 }
         }.let {
