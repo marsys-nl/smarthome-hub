@@ -13,6 +13,8 @@ import dev.nmarsman.expect.assertions.single
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -20,12 +22,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
+import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.application.helper.FakeEventStore
 import network.marsys.smarthome.hub.feature.entity.application.helper.RecordingEntityUpdatePublisher
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
@@ -38,6 +43,7 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdate
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionSuperseded
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
@@ -106,15 +112,20 @@ val EntityActionLifecycleTest by testSuite(
         }
     }
 
-    test(name = "Cancelling action execution should not cancel its scheduled timeout") {
+    test(name = "Cancelling action execution should not cancel its dispatch or scheduled timeout") {
         runTest {
             val dispatched = CompletableDeferred<EntityActionAccepted>()
+            val release = CompletableDeferred<Unit>()
+            val finished = CompletableDeferred<Unit>()
 
             val fixture = EntityActionLifecycleFixture(
                 scope = backgroundScope,
                 dispatch = { accepted ->
                     dispatched.complete(accepted)
-                    awaitCancellation()
+
+                    release.await()
+
+                    finished.complete(Unit)
                 },
             )
 
@@ -127,6 +138,22 @@ val EntityActionLifecycleTest by testSuite(
             val accepted = dispatched.await()
 
             execution.cancelAndJoin()
+
+            expectThat(fixture.processed)
+                .isEmpty()
+
+            expectThat(fixture.pending())
+                .single()
+
+            expectThat(finished.isCompleted)
+                .isEqualTo(false)
+
+            release.complete(Unit)
+
+            runCurrent()
+
+            expectThat(finished.isCompleted)
+                .isEqualTo(true)
 
             expectThat(fixture.processed)
                 .isEmpty()
@@ -405,6 +432,388 @@ val EntityActionLifecycleTest by testSuite(
             }
         }
     }
+
+    test(name = "A superseded waiting action should not be dispatched") {
+        runTest {
+            val release = CompletableDeferred<Unit>()
+            val dispatched = mutableListOf<Entity.Action>()
+
+            val fixture = EntityActionLifecycleFixture(
+                scope = backgroundScope,
+                dispatch = { accepted ->
+                    dispatched.add(accepted.action)
+
+                    if (dispatched.size == 1) {
+                        release.await()
+                    }
+                },
+            )
+
+            val original = Brightness.SetBrightness(
+                entity = fixture.identifier,
+                brightness = 80.percent,
+            )
+
+            val replacement = Brightness.SetBrightness(
+                entity = fixture.identifier,
+                brightness = 70.percent,
+            )
+
+            val first = async {
+                fixture.executor.invoke(action = fixture.action)
+            }
+
+            runCurrent()
+
+            val second = async {
+                fixture.executor.invoke(action = original)
+            }
+
+            runCurrent()
+
+            val third = async {
+                fixture.executor.invoke(action = replacement)
+            }
+
+            runCurrent()
+
+            expectThat(dispatched)
+                .containsExactly(fixture.action)
+
+            val accepted = fixture.history()
+                .filterIsInstance<EntityActionAccepted>()
+
+            expectThat(accepted.map { it.action })
+                .containsExactly(
+                    fixture.action,
+                    original,
+                    replacement,
+                )
+
+            expectThat(
+                fixture.history()
+                    .filterIsInstance<EntityActionSuperseded>(),
+            ).single()
+                .get(EntityActionSuperseded::accepted)
+                .isEqualTo(accepted[1])
+
+            expectThat(fixture.pending().map { it.action }.toSet())
+                .isEqualTo(
+                    setOf(fixture.action, replacement),
+                )
+
+            release.complete(Unit)
+
+            runCurrent()
+
+            expectThat(first.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(second.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(third.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(dispatched)
+                .containsExactly(
+                    fixture.action,
+                    replacement,
+                )
+
+            expectThat(fixture.pending().map { it.action }.toSet())
+                .isEqualTo(
+                    setOf(fixture.action, replacement),
+                )
+
+            expectThat(fixture.processed)
+                .isEmpty()
+        }
+    }
+
+    test(name = "Superseding a running action should preserve its dispatch and the scheduling order") {
+        runTest {
+            val release = CompletableDeferred<Unit>()
+
+            val started = mutableListOf<Entity.Action>()
+            val finished = mutableListOf<Entity.Action>()
+
+            val fixture = EntityActionLifecycleFixture(
+                scope = backgroundScope,
+                dispatch = { accepted ->
+                    started.add(accepted.action)
+
+                    if (started.size == 1) {
+                        release.await()
+                    }
+
+                    finished.add(accepted.action)
+                },
+            )
+
+            val original = Brightness.SetBrightness(
+                entity = fixture.identifier,
+                brightness = 80.percent,
+            )
+
+            val replacement = Brightness.SetBrightness(
+                entity = fixture.identifier,
+                brightness = 70.percent,
+            )
+
+            val first = async {
+                fixture.executor.invoke(action = original)
+            }
+
+            runCurrent()
+
+            val second = async {
+                fixture.executor.invoke(action = fixture.action)
+            }
+
+            runCurrent()
+
+            val third = async {
+                fixture.executor.invoke(action = replacement)
+            }
+
+            runCurrent()
+
+            expectThat(started)
+                .containsExactly(original)
+
+            expectThat(finished)
+                .isEmpty()
+
+            val accepted = fixture.history()
+                .filterIsInstance<EntityActionAccepted>()
+
+            expectThat(accepted.map { it.action })
+                .containsExactly(
+                    original,
+                    fixture.action,
+                    replacement,
+                )
+
+            expectThat(
+                fixture.history()
+                    .filterIsInstance<EntityActionSuperseded>(),
+            ).single()
+                .get(EntityActionSuperseded::accepted)
+                .isEqualTo(accepted.first())
+
+            expectThat(fixture.pending().map { it.action }.toSet())
+                .isEqualTo(
+                    setOf(fixture.action, replacement),
+                )
+
+            expectThat(first.isActive)
+                .isEqualTo(true)
+
+            release.complete(Unit)
+
+            runCurrent()
+
+            expectThat(first.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(second.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(third.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(started)
+                .containsExactly(
+                    original,
+                    fixture.action,
+                    replacement,
+                )
+
+            expectThat(finished)
+                .containsExactly(
+                    original,
+                    fixture.action,
+                    replacement,
+                )
+
+            expectThat(fixture.pending().map { it.action }.toSet())
+                .isEqualTo(
+                    setOf(fixture.action, replacement),
+                )
+
+            expectThat(fixture.processed)
+                .isEmpty()
+        }
+    }
+
+    test(name = "An action that times out while waiting should not be dispatched") {
+        runTest {
+            val release = CompletableDeferred<Unit>()
+            val dispatched = mutableListOf<Entity.Action>()
+
+            val fixture = EntityActionLifecycleFixture(
+                scope = backgroundScope,
+                dispatch = { accepted ->
+                    dispatched.add(accepted.action)
+
+                    if (dispatched.size == 1) {
+                        release.await()
+                    }
+                },
+            )
+
+            val brightness = Brightness.SetBrightness(
+                entity = fixture.identifier,
+                brightness = 80.percent,
+            )
+
+            val first = async {
+                fixture.executor.invoke(action = fixture.action)
+            }
+
+            runCurrent()
+
+            advanceTimeBy(1.seconds)
+
+            val second = async {
+                fixture.executor.invoke(action = brightness)
+            }
+
+            runCurrent()
+
+            expectThat(dispatched)
+                .containsExactly(fixture.action)
+
+            val accepted = fixture.history()
+                .filterIsInstance<EntityActionAccepted>()
+
+            expectThat(accepted.map { it.action })
+                .containsExactly(
+                    fixture.action,
+                    brightness,
+                )
+
+            expectThat(fixture.pending())
+                .hasSize(2)
+
+            advanceTimeBy(fixture.timeout)
+            runCurrent()
+
+            expectThat(
+                fixture.history()
+                    .filterIsInstance<EntityActionFailed>()
+                    .map { it.accepted },
+            ).containsExactly(accepted)
+
+            expectThat(fixture.pending())
+                .isEmpty()
+
+            expectThat(first.isActive)
+                .isEqualTo(true)
+
+            expectThat(second.isActive)
+                .isEqualTo(true)
+
+            release.complete(Unit)
+
+            runCurrent()
+
+            expectThat(first.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(second.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(dispatched)
+                .containsExactly(fixture.action)
+
+            expectThat(fixture.pending())
+                .isEmpty()
+
+            expectThat(fixture.processed)
+                .hasSize(2)
+
+            expectThat(
+                fixture.history()
+                    .filterIsInstance<EntityActionFailed>(),
+            ).hasSize(2)
+        }
+    }
+
+    test(name = "A running dispatch should not prevent actions for another entity from being executed") {
+        runTest {
+            val release = CompletableDeferred<Unit>()
+
+            val otherIdentifier = EntityIdentifier("light.living-room")
+            val dispatched = mutableListOf<EntityIdentifier>()
+
+            val fixture = EntityActionLifecycleFixture(
+                scope = backgroundScope,
+                dispatch = { accepted ->
+                    dispatched.add(accepted.identifier)
+
+                    if (accepted.identifier != otherIdentifier) {
+                        release.await()
+                    }
+                },
+            )
+
+            fixture.store.append(
+                EntityProvisioned(
+                    identifier = otherIdentifier,
+                    type = Light,
+                    naming = Light.naming(),
+                ),
+                EntityDiscovered(
+                    identifier = otherIdentifier,
+                    state = Light.State.Known(
+                        onOff = required(OnOff(current = false)),
+                        brightness = optional(null),
+                    ),
+                ),
+            )
+
+            val first = async {
+                fixture.executor.invoke(action = fixture.action)
+            }
+
+            runCurrent()
+
+            val other = async {
+                fixture.executor.invoke(
+                    action = OnOff.Toggle.On(
+                        entity = otherIdentifier,
+                    ),
+                )
+            }
+
+            runCurrent()
+
+            expectThat(other.isCompleted)
+                .isEqualTo(true)
+
+            expectThat(other.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(first.isActive)
+                .isEqualTo(true)
+
+            expectThat(dispatched)
+                .containsExactly(
+                    fixture.identifier,
+                    otherIdentifier,
+                )
+
+            release.complete(Unit)
+
+            expectThat(first.await())
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            expectThat(fixture.processed)
+                .isEmpty()
+        }
+    }
 }
 
 private class EntityActionLifecycleFixture(
@@ -413,6 +822,11 @@ private class EntityActionLifecycleFixture(
     dispatch: suspend (EntityActionAccepted) -> Unit = {},
     val timeout: Duration = 5.seconds,
 ) {
+    private val applicationScope = CoroutineScope(
+        scope.coroutineContext +
+            SupervisorJob(scope.coroutineContext[Job]),
+    )
+
     val identifier = EntityIdentifier("light.kitchen")
 
     val action = OnOff.Toggle.On(
@@ -429,7 +843,7 @@ private class EntityActionLifecycleFixture(
         identifier = identifier,
         state = Light.State.Known(
             onOff = required(OnOff(current = false)),
-            brightness = optional(null),
+            brightness = optional(Brightness(current = 50.percent)),
         ),
     )
 
@@ -444,7 +858,7 @@ private class EntityActionLifecycleFixture(
     private val synchronization = EntitySynchronization()
 
     val completionHandler = EntityActionCompletionHandler(
-        scope = scope,
+        scope = applicationScope,
         clock = clock,
         synchronization = synchronization,
         timeout = timeout,
@@ -476,12 +890,17 @@ private class EntityActionLifecycleFixture(
         }
     }
 
+    private val coordinator = EntityActionDispatchCoordinator(
+        scope = applicationScope,
+    )
+
     val executor = ExecuteEntityActionImpl(
         dispatcher = dispatcher,
         processor = recordingProcessor,
         store = store,
         synchronization = synchronization,
         registerer = completionHandler,
+        coordinator = coordinator,
         clock = clock,
     )
 

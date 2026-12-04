@@ -7,6 +7,7 @@ import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.En
 import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EventStore
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.EntityAggregate
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import kotlin.time.Clock
 
@@ -16,60 +17,91 @@ internal class ExecuteEntityActionImpl(
     private val store: EventStore,
     private val synchronization: EntitySynchronization,
     private val registerer: RegisterEntityAction,
+    private val coordinator: EntityActionDispatchCoordinator,
     private val clock: Clock,
 ) : ExecuteEntityAction {
-    override suspend fun invoke(action: Entity.Action): ExecuteEntityAction.Result =
-        synchronization.withLock(entity = action.entity) {
+    override suspend fun invoke(action: Entity.Action): ExecuteEntityAction.Result {
+        val execution = synchronization.withLock(entity = action.entity) {
             val history = store.load(entity = action.entity)
 
             if (history.isEmpty()) {
-                return@withLock EntityActionDecision.Rejected(
-                    reason = EntityActionDecision.Reason.MismatchedEntity,
+                return@withLock Execution.Immediate(
+                    result = ExecuteEntityAction.Result.NotFound,
                 )
             }
 
-            EntityAggregate(history = history)
-                .apply(action = action)
-                .also { decision ->
-                    if (decision is EntityActionDecision.Accepted) {
-                        store.append(*decision.events.toTypedArray())
-                        registerer.register(
-                            decision = decision,
-                            onTimeout = { event ->
-                                processor.invoke(event = event)
-                            },
-                        )
-                    }
-                }
-        }.let {
-            dispatch(decision = it)
+            when (
+                val decision = EntityAggregate(history = history)
+                    .apply(action = action)
+            ) {
+                is EntityActionDecision.Accepted ->
+                    schedule(decision = decision)
+
+                is EntityActionDecision.Rejected ->
+                    Execution.Immediate(
+                        result = when (decision.reason) {
+                            is EntityActionDecision.Reason.MismatchedEntity ->
+                                ExecuteEntityAction.Result.NotFound
+
+                            else ->
+                                ExecuteEntityAction.Result.Rejected(
+                                    reason = decision.reason,
+                                )
+                        },
+                    )
+            }
         }
 
-    private suspend fun dispatch(decision: EntityActionDecision): ExecuteEntityAction.Result =
-        when (decision) {
-            is EntityActionDecision.Accepted -> {
-                val result = dispatcher.dispatch(accepted = decision.accepted)
+        return when (execution) {
+            is Execution.Immediate -> execution.result
+            is Execution.Scheduled -> execution.dispatch.await()
+        }
+    }
+
+    private suspend fun schedule(decision: EntityActionDecision.Accepted): Execution.Scheduled {
+        store.append(*decision.events.toTypedArray())
+
+        registerer.register(
+            decision = decision,
+            onTimeout = { event ->
+                processor.invoke(event = event)
+            },
+        )
+
+        return Execution.Scheduled(
+            dispatch = coordinator.schedule(
+                entity = decision.accepted.identifier,
+            ) {
+                dispatch(accepted = decision.accepted)
+            },
+        )
+    }
+
+    private suspend fun dispatch(accepted: EntityActionAccepted): ExecuteEntityAction.Result =
+        when (dispatcher.dispatch(accepted = accepted)) {
+            is EntityActionDispatcher.Result.Claimed ->
+                ExecuteEntityAction.Result.Accepted
+
+            is EntityActionDispatcher.Result.Unclaimed -> {
+                val result = processor.invoke(
+                    event = EntityActionFailed(
+                        accepted = accepted,
+                        occurredAt = clock.now(),
+                    ),
+                )
 
                 when (result) {
-                    is EntityActionDispatcher.Result.Unclaimed ->
-                        processor.invoke(
-                            event = EntityActionFailed(
-                                accepted = decision.accepted,
-                                occurredAt = clock.now(),
-                            ),
-                        ).let {
-                            ExecuteEntityAction.Result.NotFound
-                        }
+                    is ProcessEntityEvent.Result.Ignored ->
+                        ExecuteEntityAction.Result.Accepted
 
-                    is EntityActionDispatcher.Result.Claimed -> ExecuteEntityAction.Result.Accepted
+                    else ->
+                        ExecuteEntityAction.Result.NotFound
                 }
             }
-
-            is EntityActionDecision.Rejected ->
-                if (decision.reason is EntityActionDecision.Reason.MismatchedEntity) {
-                    ExecuteEntityAction.Result.NotFound
-                } else {
-                    ExecuteEntityAction.Result.Rejected(reason = decision.reason)
-                }
         }
+
+    private sealed interface Execution {
+        data class Immediate(val result: ExecuteEntityAction.Result) : Execution
+        data class Scheduled(val dispatch: EntityActionDispatchCoordinator.ScheduledDispatch) : Execution
+    }
 }

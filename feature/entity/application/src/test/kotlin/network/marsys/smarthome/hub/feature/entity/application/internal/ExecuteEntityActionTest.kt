@@ -9,6 +9,9 @@ import dev.nmarsman.expect.assertions.isA
 import dev.nmarsman.expect.assertions.isEmpty
 import dev.nmarsman.expect.assertions.isEqualTo
 import dev.nmarsman.expect.assertions.single
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.runTest
 import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.capability.Capability.Companion.optional
@@ -23,13 +26,16 @@ import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.application.helper.FakeEntityEventProcessor
 import network.marsys.smarthome.hub.feature.entity.application.helper.FakeEventStore
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ExecuteEntityAction
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ProcessEntityEvent
 import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EntityActionDispatcher
+import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EventStore
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionSuperseded
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
+import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -68,6 +74,9 @@ val ExecuteEntityActionTest by testSuite(
                 store = store,
                 synchronization = EntitySynchronization(),
                 registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
                 clock = Clock.System,
             )
 
@@ -123,6 +132,9 @@ val ExecuteEntityActionTest by testSuite(
                         onTimeout = onTimeout,
                     )
                 },
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
                 clock = Clock.System,
             )
 
@@ -170,6 +182,9 @@ val ExecuteEntityActionTest by testSuite(
                 store = store,
                 synchronization = EntitySynchronization(),
                 registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
                 clock = Clock.System,
             )
 
@@ -211,6 +226,9 @@ val ExecuteEntityActionTest by testSuite(
                 store = store,
                 synchronization = EntitySynchronization(),
                 registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
                 clock = Clock.System,
             )
 
@@ -266,6 +284,9 @@ val ExecuteEntityActionTest by testSuite(
                 store = store,
                 synchronization = EntitySynchronization(),
                 registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
                 clock = Clock.System,
             )
 
@@ -327,6 +348,9 @@ val ExecuteEntityActionTest by testSuite(
                 store = store,
                 synchronization = EntitySynchronization(),
                 registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
                 clock = Clock.System,
             )
 
@@ -351,6 +375,53 @@ val ExecuteEntityActionTest by testSuite(
         }
     }
 
+    test(name = "An unclaimed action should remain accepted when its failure event is ignored") {
+        runTest {
+            val store = FakeEventStore(
+                initial = listOf(provisioned),
+            )
+
+            val processed = mutableListOf<Event>()
+            val registerer = FakeEntityActionRegisterer()
+
+            val execute = ExecuteEntityActionImpl(
+                dispatcher = {
+                    EntityActionDispatcher.Result.Unclaimed
+                },
+                processor = { event ->
+                    processed.add(event)
+                    ProcessEntityEvent.Result.Ignored
+                },
+                store = store,
+                synchronization = EntitySynchronization(),
+                registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
+                clock = Clock.System,
+            )
+
+            expectThat(execute.invoke(action = action))
+                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+
+            val accepted = store.appended
+                .filterIsInstance<EntityActionAccepted>()
+                .single()
+
+            expectThat(registerer.registrations)
+                .single()
+                .get(FakeEntityActionRegisterer.Registration::decision)
+                .get(EntityActionDecision.Accepted::accepted)
+                .isEqualTo(accepted)
+
+            expectThat(processed)
+                .single()
+                .isA<EntityActionFailed>()
+                .get(EntityActionFailed::accepted)
+                .isEqualTo(accepted)
+        }
+    }
+
     test(name = "Action timeout is forwarded to the event processor") {
         runTest {
             val store = FakeEventStore(
@@ -366,6 +437,9 @@ val ExecuteEntityActionTest by testSuite(
                 store = store,
                 synchronization = EntitySynchronization(),
                 registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
                 clock = Clock.System,
             )
 
@@ -406,6 +480,12 @@ val ExecuteEntityActionTest by testSuite(
                 store = store,
                 synchronization = EntitySynchronization(),
                 registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = CoroutineScope(
+                        backgroundScope.coroutineContext +
+                            SupervisorJob(backgroundScope.coroutineContext[Job]),
+                    ),
+                ),
                 clock = Clock.System,
             )
 
@@ -431,6 +511,55 @@ val ExecuteEntityActionTest by testSuite(
 
             expectThat(processor.processed)
                 .containsExactly(failed)
+        }
+    }
+
+    test(name = "An action should return not found when the loaded entity does not match") {
+        runTest {
+            val otherProvisioned = EntityProvisioned(
+                identifier = EntityIdentifier("light.kitchen"),
+                type = Light,
+                naming = Light.naming(),
+            )
+
+            val delegate = FakeEventStore()
+
+            val store = object : EventStore by delegate {
+                override suspend fun load(
+                    entity: EntityIdentifier,
+                ) = listOf<Event>(otherProvisioned)
+            }
+
+            val dispatcher = FakeEntityActionDispatcher()
+            val processor = FakeEntityEventProcessor()
+            val registerer = FakeEntityActionRegisterer()
+
+            val execute = ExecuteEntityActionImpl(
+                dispatcher = dispatcher,
+                processor = processor,
+                store = store,
+                synchronization = EntitySynchronization(),
+                registerer = registerer,
+                coordinator = EntityActionDispatchCoordinator(
+                    scope = backgroundScope,
+                ),
+                clock = Clock.System,
+            )
+
+            expectThat(execute.invoke(action = action))
+                .isEqualTo(ExecuteEntityAction.Result.NotFound)
+
+            expectThat(delegate.appended)
+                .isEmpty()
+
+            expectThat(dispatcher.dispatched)
+                .isEmpty()
+
+            expectThat(registerer.registrations)
+                .isEmpty()
+
+            expectThat(processor.processed)
+                .isEmpty()
         }
     }
 }

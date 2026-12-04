@@ -2,6 +2,7 @@ package network.marsys.smarthome.hub.feature.entity.application.di
 
 import kotlinx.coroutines.CoroutineScope
 import network.marsys.smarthome.hub.feature.entity.application.internal.EntityActionCompletionHandler
+import network.marsys.smarthome.hub.feature.entity.application.internal.EntityActionDispatchCoordinator
 import network.marsys.smarthome.hub.feature.entity.application.internal.EntityEventProcessor
 import network.marsys.smarthome.hub.feature.entity.application.internal.EntitySynchronization
 import network.marsys.smarthome.hub.feature.entity.application.internal.ExecuteEntityActionImpl
@@ -18,6 +19,14 @@ import kotlin.time.Duration.Companion.seconds
 fun entityApplicationModule(
     entityCoroutineScope: CoroutineScope,
 ) = module {
+    single {
+        EntityActionDispatchCoordinator(
+            scope = entityCoroutineScope,
+        )
+    } binds arrayOf(
+        EntityActionDispatchCoordinator::class,
+    )
+
     single {
         EntityActionCompletionHandler(
             scope = entityCoroutineScope,
@@ -43,6 +52,7 @@ fun entityApplicationModule(
             store = get(),
             synchronization = get(),
             registerer = get(),
+            coordinator = get(),
             clock = get(),
         )
     } binds arrayOf(
