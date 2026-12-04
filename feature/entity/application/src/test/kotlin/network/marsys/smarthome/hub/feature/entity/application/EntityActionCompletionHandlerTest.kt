@@ -7,6 +7,7 @@ import dev.nmarsman.expect.assertions.containsExactly
 import dev.nmarsman.expect.assertions.hasMessage
 import dev.nmarsman.expect.assertions.isEmpty
 import dev.nmarsman.expect.assertions.isEqualTo
+import dev.nmarsman.expect.assertions.single
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
@@ -17,6 +18,8 @@ import network.marsys.smarthome.domain.capability.OnOff
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.application.internal.EntityActionCompletionHandler
+import network.marsys.smarthome.hub.feature.entity.application.internal.EntitySynchronization
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
@@ -34,9 +37,10 @@ val EntityActionCompletionHandlerTest by testSuite(
 ) {
     val identifier = EntityIdentifier("light.living-room")
     val occurredAt = Instant.parse("2026-01-01T12:00:00Z")
+    val dispatchedAt = occurredAt + 30.seconds
 
     val clock = object : Clock {
-        override fun now(): Instant = occurredAt + 30.seconds
+        override fun now(): Instant = dispatchedAt
     }
 
     val accepted = EntityActionAccepted(
@@ -67,6 +71,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                         EntityActionCompletionHandler(
                             scope = backgroundScope,
                             clock = clock,
+                            synchronization = EntitySynchronization(),
                             timeout = timeout,
                         )
                     }.hasMessage(
@@ -85,6 +90,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
@@ -93,7 +99,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                     handler.verify(
                         identifier = identifier,
                         capabilities = listOf(capabilities),
-                        receivedAt = occurredAt,
+                        receivedAt = dispatchedAt + 1.seconds,
                     ),
                 ).isEmpty()
             }
@@ -104,43 +110,63 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        error("An unregistered action should not be executed.")
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Skipped)
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
                         capabilities = listOf(capabilities),
-                        receivedAt = occurredAt,
+                        receivedAt = dispatchedAt,
                     ),
                 ).isEmpty()
             }
         }
 
-        test(name = "Dispatching an action again should not change its dispatch timestamp") {
+        test(name = "Dispatching an action should execute its block once and preserve its dispatch timestamp") {
             runTest {
+                var currentTime = dispatchedAt
+
+                val clock = object : Clock {
+                    override fun now(): Instant = currentTime
+                }
+
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
 
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
+                var executions = 0
 
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt + 5.seconds,
-                )
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        executions++
 
-                val observedAt = occurredAt + 2.seconds
+                        currentTime += 2.seconds
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Dispatched)
+
+                expectThat(executions)
+                    .isEqualTo(1)
+
+                currentTime += 2.seconds
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        error("An action should not be dispatched twice.")
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Skipped)
+
+                val observedAt = dispatchedAt + 1.seconds
 
                 expectThat(
                     handler.verify(
@@ -156,6 +182,28 @@ val EntityActionCompletionHandlerTest by testSuite(
                 )
             }
         }
+
+        test(name = "An action that is being dispatched cannot be dispatched again") {
+            runTest {
+                val handler = EntityActionCompletionHandler(
+                    scope = backgroundScope,
+                    clock = clock,
+                    synchronization = EntitySynchronization(),
+                )
+
+                handler.register(decision = decision) {}
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        expectThat(
+                            handler.dispatch(accepted = accepted) {
+                                error("The action is already being dispatched.")
+                            },
+                        ).isEqualTo(DispatchEntityAction.Result.Skipped)
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Dispatched)
+            }
+        }
     }
 
     testSuite(
@@ -166,15 +214,15 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
 
-                val observedAt = occurredAt + 1.seconds
+                expectThat(handler.dispatch(accepted = accepted) { })
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
+
+                val observedAt = dispatchedAt + 1.seconds
 
                 expectThat(
                     handler.verify(
@@ -201,26 +249,24 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
+
+                expectThat(handler.dispatch(accepted = accepted) {})
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
                         capabilities = listOf(capabilities),
-                        receivedAt = occurredAt,
+                        receivedAt = dispatchedAt,
                     ),
-                ).isEqualTo(
-                    listOf(
-                        EntityActionCompleted(
-                            accepted = accepted,
-                            occurredAt = occurredAt,
-                        ),
+                ).containsExactly(
+                    EntityActionCompleted(
+                        accepted = accepted,
+                        occurredAt = dispatchedAt,
                     ),
                 )
             }
@@ -231,13 +277,13 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
+
+                expectThat(handler.dispatch(accepted = accepted) { })
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 expectThat(
                     handler.verify(
@@ -254,13 +300,13 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt + 2.seconds,
-                )
+
+                expectThat(handler.dispatch(accepted = accepted) { })
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 expectThat(
                     handler.verify(
@@ -277,13 +323,13 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
+
+                expectThat(handler.dispatch(accepted = accepted) { })
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 expectThat(
                     handler.verify(
@@ -303,13 +349,13 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.register(decision = decision) {}
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
+
+                expectThat(handler.dispatch(accepted = accepted) { })
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 expectThat(
                     handler.verify(
@@ -318,6 +364,43 @@ val EntityActionCompletionHandlerTest by testSuite(
                         receivedAt = occurredAt + 1.seconds,
                     ),
                 ).isEmpty()
+            }
+        }
+
+        test(name = "An action should be verifiable while it is being dispatched") {
+            runTest {
+                val handler = EntityActionCompletionHandler(
+                    scope = backgroundScope,
+                    clock = clock,
+                    synchronization = EntitySynchronization(),
+                )
+
+                handler.register(decision = decision) {}
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        expectThat(
+                            handler.verify(
+                                identifier = identifier,
+                                capabilities = listOf(capabilities),
+                                receivedAt = dispatchedAt - 1.seconds,
+                            ),
+                        ).isEmpty()
+
+                        expectThat(
+                            handler.verify(
+                                identifier = identifier,
+                                capabilities = listOf(capabilities),
+                                receivedAt = dispatchedAt,
+                            ),
+                        ).containsExactly(
+                            EntityActionCompleted(
+                                accepted = accepted,
+                                occurredAt = dispatchedAt,
+                            ),
+                        )
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Dispatched)
             }
         }
     }
@@ -330,6 +413,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 val failed = mutableListOf<EntityActionFailed>()
@@ -355,6 +439,12 @@ val EntityActionCompletionHandlerTest by testSuite(
                             occurredAt = clock.now(),
                         ),
                     )
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        error("An expired action should not be dispatched.")
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Skipped)
             }
         }
 
@@ -363,6 +453,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 val failed = mutableListOf<EntityActionFailed>()
@@ -374,10 +465,8 @@ val EntityActionCompletionHandlerTest by testSuite(
                 runCurrent()
                 advanceTimeBy(5_000.milliseconds)
 
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt + 5.seconds,
-                )
+                expectThat(handler.dispatch(accepted = accepted) { })
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 advanceTimeBy(9_999.milliseconds)
                 runCurrent()
@@ -410,6 +499,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 val failed = mutableListOf<EntityActionFailed>()
@@ -440,6 +530,107 @@ val EntityActionCompletionHandlerTest by testSuite(
                     )
             }
         }
+
+        test(name = "An action timeout should not interrupt an ongoing dispatch") {
+            runTest {
+                val handler = EntityActionCompletionHandler(
+                    scope = backgroundScope,
+                    clock = clock,
+                    synchronization = EntitySynchronization(),
+                )
+
+                val failed = mutableListOf<EntityActionFailed>()
+
+                handler.register(decision = decision) {
+                    failed.add(it)
+                }
+
+                runCurrent()
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        advanceTimeBy(15.seconds)
+                        runCurrent()
+
+                        expectThat(failed)
+                            .containsExactly(
+                                EntityActionFailed(
+                                    accepted = accepted,
+                                    occurredAt = clock.now(),
+                                ),
+                            )
+
+                        expectThat(
+                            handler.verify(
+                                identifier = identifier,
+                                capabilities = listOf(capabilities),
+                                receivedAt = dispatchedAt,
+                            ),
+                        ).isEmpty()
+
+                        delay(1.seconds)
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Dispatched)
+
+                expectThat(
+                    handler.verify(
+                        identifier = identifier,
+                        capabilities = listOf(capabilities),
+                        receivedAt = dispatchedAt,
+                    ),
+                ).isEmpty()
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        error("An expired action should not be dispatched again.")
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Skipped)
+
+                expectThat(failed)
+                    .single()
+            }
+        }
+
+        test(name = "An exception during dispatching should propagate without cancelling the timeout") {
+            runTest {
+                val handler = EntityActionCompletionHandler(
+                    scope = backgroundScope,
+                    clock = clock,
+                    synchronization = EntitySynchronization(),
+                )
+
+                val failed = mutableListOf<EntityActionFailed>()
+
+                handler.register(decision = decision) {
+                    failed.add(it)
+                }
+
+                expectThrows<IllegalStateException> {
+                    handler.dispatch(accepted = accepted) {
+                        error("Dispatch failed.")
+                    }
+                }.hasMessage("Dispatch failed.")
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        error("A claimed action should not be dispatched again.")
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Skipped)
+
+                runCurrent()
+
+                advanceTimeBy(15.seconds)
+                runCurrent()
+
+                expectThat(failed)
+                    .containsExactly(
+                        EntityActionFailed(
+                            accepted = accepted,
+                            occurredAt = clock.now(),
+                        ),
+                    )
+            }
+        }
     }
 
     testSuite(
@@ -448,15 +639,15 @@ val EntityActionCompletionHandlerTest by testSuite(
         val finishedEvents = listOf(
             EntityActionCompleted(
                 accepted = accepted,
-                occurredAt = occurredAt + 5.seconds,
+                occurredAt = dispatchedAt + 5.seconds,
             ),
             EntityActionFailed(
                 accepted = accepted,
-                occurredAt = occurredAt + 5.seconds,
+                occurredAt = dispatchedAt + 5.seconds,
             ),
             EntityActionSuperseded(
                 accepted = accepted,
-                occurredAt = occurredAt + 5.seconds,
+                occurredAt = dispatchedAt + 5.seconds,
             ),
         )
 
@@ -466,6 +657,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                     val handler = EntityActionCompletionHandler(
                         scope = backgroundScope,
                         clock = clock,
+                        synchronization = EntitySynchronization(),
                     )
 
                     val failed = mutableListOf<EntityActionFailed>()
@@ -474,10 +666,8 @@ val EntityActionCompletionHandlerTest by testSuite(
                         failed.add(it)
                     }
 
-                    handler.dispatched(
-                        accepted = accepted,
-                        dispatchedAt = occurredAt,
-                    )
+                    expectThat(handler.dispatch(accepted = accepted) { })
+                        .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                     runCurrent()
                     advanceTimeBy(5_000.milliseconds)
@@ -488,7 +678,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                         handler.verify(
                             identifier = identifier,
                             capabilities = listOf(capabilities),
-                            receivedAt = occurredAt + 6.seconds,
+                            receivedAt = dispatchedAt + 6.seconds,
                         ),
                     ).isEmpty()
 
@@ -505,6 +695,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 handler.finish(
@@ -524,11 +715,115 @@ val EntityActionCompletionHandlerTest by testSuite(
             }
         }
 
-        test(name = "Registering a replacement should remove the superseded action and cancel its timeout") {
+        listOf(false, true).forEach { dispatched ->
+            test(name = "Registering a replacement should remove a superseded action (dispatched=$dispatched)") {
+                runTest {
+                    var currentTime = dispatchedAt
+
+                    val clock = object : Clock {
+                        override fun now(): Instant = currentTime
+                    }
+
+                    val handler = EntityActionCompletionHandler(
+                        scope = backgroundScope,
+                        clock = clock,
+                        synchronization = EntitySynchronization(),
+                    )
+
+                    val failed = mutableListOf<EntityActionFailed>()
+
+                    handler.register(decision = decision) {
+                        failed.add(it)
+                    }
+
+                    if (dispatched) {
+                        expectThat(handler.dispatch(accepted = accepted) {})
+                            .isEqualTo(DispatchEntityAction.Result.Dispatched)
+                    }
+
+                    runCurrent()
+                    advanceTimeBy(5.seconds)
+
+                    currentTime += 5.seconds
+
+                    val replacement = EntityActionAccepted(
+                        action = Brightness.SetBrightness(
+                            entity = identifier,
+                            brightness = 80.percent,
+                        ),
+                        occurredAt = currentTime,
+                    )
+
+                    handler.register(
+                        decision = EntityActionDecision.Accepted(
+                            accepted = replacement,
+                            superseded = listOf(
+                                EntityActionSuperseded(
+                                    accepted = accepted,
+                                    occurredAt = replacement.occurredAt,
+                                ),
+                            ),
+                        ),
+                    ) {
+                        failed.add(it)
+                    }
+
+                    expectThat(
+                        handler.dispatch(accepted = accepted) {
+                            error("A superseded action should not be dispatched.")
+                        },
+                    ).isEqualTo(DispatchEntityAction.Result.Skipped)
+
+                    expectThat(handler.dispatch(accepted = replacement) {})
+                        .isEqualTo(DispatchEntityAction.Result.Dispatched)
+
+                    runCurrent()
+
+                    val observedAt = currentTime + 1.seconds
+
+                    expectThat(
+                        handler.verify(
+                            identifier = identifier,
+                            capabilities = listOf(capabilities),
+                            receivedAt = observedAt,
+                        ),
+                    ).isEmpty()
+
+                    expectThat(
+                        handler.verify(
+                            identifier = identifier,
+                            capabilities = listOf(
+                                Brightness(current = 80.percent),
+                            ),
+                            receivedAt = observedAt,
+                        ),
+                    ).containsExactly(
+                        EntityActionCompleted(
+                            accepted = replacement,
+                            occurredAt = observedAt,
+                        ),
+                    )
+
+                    advanceTimeBy(10.seconds)
+                    runCurrent()
+
+                    expectThat(failed).isEmpty()
+
+                    advanceTimeBy(5.seconds)
+                    runCurrent()
+
+                    expectThat(failed.map { it.accepted })
+                        .containsExactly(replacement)
+                }
+            }
+        }
+
+        test(name = "Finishing an action during dispatching should not restore its registration") {
             runTest {
                 val handler = EntityActionCompletionHandler(
                     scope = backgroundScope,
                     clock = clock,
+                    synchronization = EntitySynchronization(),
                 )
 
                 val failed = mutableListOf<EntityActionFailed>()
@@ -537,50 +832,100 @@ val EntityActionCompletionHandlerTest by testSuite(
                     failed.add(it)
                 }
 
-                handler.dispatched(
-                    accepted = accepted,
-                    dispatchedAt = occurredAt,
-                )
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        handler.finish(
+                            event = EntityActionCompleted(
+                                accepted = accepted,
+                                occurredAt = dispatchedAt,
+                            ),
+                        )
 
+                        delay(1.seconds)
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Dispatched)
+
+                expectThat(
+                    handler.verify(
+                        identifier = identifier,
+                        capabilities = listOf(capabilities),
+                        receivedAt = dispatchedAt + 2.seconds,
+                    ),
+                ).isEmpty()
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        error("A completed action should not be dispatched again.")
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Skipped)
+
+                advanceTimeBy(15.seconds)
                 runCurrent()
-                advanceTimeBy(5_000.milliseconds)
+
+                expectThat(failed).isEmpty()
+            }
+        }
+
+        test(name = "Superseding an action during dispatching should not interrupt its execution") {
+            runTest {
+                val handler = EntityActionCompletionHandler(
+                    scope = backgroundScope,
+                    clock = clock,
+                    synchronization = EntitySynchronization(),
+                )
 
                 val replacement = EntityActionAccepted(
                     action = Brightness.SetBrightness(
                         entity = identifier,
                         brightness = 80.percent,
                     ),
-                    occurredAt = occurredAt + 5.seconds,
+                    occurredAt = dispatchedAt,
                 )
 
-                handler.register(
-                    decision = EntityActionDecision.Accepted(
-                        accepted = replacement,
-                        superseded = listOf(
-                            EntityActionSuperseded(
-                                accepted = accepted,
-                                occurredAt = replacement.occurredAt,
+                handler.register(decision = decision) {}
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        handler.register(
+                            decision = EntityActionDecision.Accepted(
+                                accepted = replacement,
+                                superseded = listOf(
+                                    EntityActionSuperseded(
+                                        accepted = accepted,
+                                        occurredAt = replacement.occurredAt,
+                                    ),
+                                ),
                             ),
-                        ),
-                    ),
-                ) {
-                    failed.add(it)
-                }
+                        ) {}
 
-                handler.dispatched(
-                    accepted = replacement,
-                    dispatchedAt = replacement.occurredAt,
-                )
+                        delay(1.seconds)
 
-                runCurrent()
+                        expectThat(
+                            handler.verify(
+                                identifier = identifier,
+                                capabilities = listOf(capabilities),
+                                receivedAt = dispatchedAt + 1.seconds,
+                            ),
+                        ).isEmpty()
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
                         capabilities = listOf(capabilities),
-                        receivedAt = occurredAt + 6.seconds,
+                        receivedAt = dispatchedAt + 2.seconds,
                     ),
                 ).isEmpty()
+
+                expectThat(
+                    handler.dispatch(accepted = accepted) {
+                        error("A superseded action should not be dispatched again.")
+                    },
+                ).isEqualTo(DispatchEntityAction.Result.Skipped)
+
+                expectThat(handler.dispatch(accepted = replacement) {})
+                    .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
                 expectThat(
                     handler.verify(
@@ -588,27 +933,14 @@ val EntityActionCompletionHandlerTest by testSuite(
                         capabilities = listOf(
                             Brightness(current = 80.percent),
                         ),
-                        receivedAt = occurredAt + 6.seconds,
+                        receivedAt = dispatchedAt + 2.seconds,
                     ),
-                ).isEqualTo(
-                    listOf(
-                        EntityActionCompleted(
-                            accepted = replacement,
-                            occurredAt = occurredAt + 6.seconds,
-                        ),
+                ).containsExactly(
+                    EntityActionCompleted(
+                        accepted = replacement,
+                        occurredAt = dispatchedAt + 2.seconds,
                     ),
                 )
-
-                advanceTimeBy(10_000.milliseconds)
-                runCurrent()
-
-                expectThat(failed).isEmpty()
-
-                advanceTimeBy(5_000.milliseconds)
-                runCurrent()
-
-                expectThat(failed.map { it.accepted })
-                    .isEqualTo(listOf(replacement))
             }
         }
     }
@@ -618,6 +950,7 @@ val EntityActionCompletionHandlerTest by testSuite(
             val handler = EntityActionCompletionHandler(
                 scope = backgroundScope,
                 clock = clock,
+                synchronization = EntitySynchronization(),
             )
 
             val originalFailures = mutableListOf<EntityActionFailed>()
@@ -642,22 +975,20 @@ val EntityActionCompletionHandlerTest by testSuite(
             expectThat(originalFailures).isEmpty()
             expectThat(replacementFailures).isEmpty()
 
-            handler.dispatched(
-                accepted = accepted,
-                dispatchedAt = occurredAt + 15.seconds,
-            )
+            expectThat(handler.dispatch(accepted = accepted) { })
+                .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
             expectThat(
                 handler.verify(
                     identifier = identifier,
                     capabilities = listOf(capabilities),
-                    receivedAt = occurredAt + 16.seconds,
+                    receivedAt = dispatchedAt + 1.seconds,
                 ),
             ).isEqualTo(
                 listOf(
                     EntityActionCompleted(
                         accepted = accepted,
-                        occurredAt = occurredAt + 16.seconds,
+                        occurredAt = dispatchedAt + 1.seconds,
                     ),
                 ),
             )
@@ -677,39 +1008,53 @@ val EntityActionCompletionHandlerTest by testSuite(
 
             val failed = mutableListOf<EntityActionFailed>()
 
+            var finishOnRead = false
+            var finishedDuringTimeout = false
+
             val completed = EntityActionCompleted(
                 accepted = accepted,
-                occurredAt = occurredAt + 15.seconds,
+                occurredAt = dispatchedAt + 15.seconds,
             )
 
             val clock = object : Clock {
                 override fun now(): Instant {
-                    handler.finish(event = completed)
+                    if (finishOnRead) {
+                        handler.finish(event = completed)
 
-                    return completed.occurredAt
+                        finishedDuringTimeout = true
+
+                        return completed.occurredAt
+                    }
+
+                    return dispatchedAt
                 }
             }
 
             handler = EntityActionCompletionHandler(
                 scope = backgroundScope,
                 clock = clock,
+                synchronization = EntitySynchronization(),
             )
 
             handler.register(decision = decision) {
                 failed.add(it)
             }
 
-            handler.dispatched(
-                accepted = accepted,
-                dispatchedAt = occurredAt,
-            )
+            expectThat(handler.dispatch(accepted = accepted) {})
+                .isEqualTo(DispatchEntityAction.Result.Dispatched)
 
             runCurrent()
 
-            advanceTimeBy(15_000.milliseconds)
+            finishOnRead = true
+
+            advanceTimeBy(15.seconds)
             runCurrent()
 
-            expectThat(failed).isEmpty()
+            expectThat(finishedDuringTimeout)
+                .isEqualTo(true)
+
+            expectThat(failed)
+                .isEmpty()
 
             expectThat(
                 handler.verify(
@@ -718,6 +1063,12 @@ val EntityActionCompletionHandlerTest by testSuite(
                     receivedAt = completed.occurredAt,
                 ),
             ).isEmpty()
+
+            expectThat(
+                handler.dispatch(accepted = accepted) {
+                    error("A finished action should not be dispatched again.")
+                },
+            ).isEqualTo(DispatchEntityAction.Result.Skipped)
         }
     }
 }
