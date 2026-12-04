@@ -16,7 +16,7 @@ import network.marsys.smarthome.domain.entity.EntityNaming
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
-import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.MarkEntityActionDispatched
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.VerifyEntityActions
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
@@ -54,7 +54,7 @@ class ZigbeeIntegrationAdapter(
     private val client: MqttClient,
     private val publisher: EntityEventPublisher,
     private val query: EntityQuery,
-    private val markEntityActionDispatched: MarkEntityActionDispatched,
+    private val dispatchEntityAction: DispatchEntityAction,
     private val verifyEntityActions: VerifyEntityActions,
     private val clock: Clock,
     scope: CoroutineScope,
@@ -120,17 +120,14 @@ class ZigbeeIntegrationAdapter(
         }
 
         try {
-            markEntityActionDispatched.dispatched(
-                accepted = action,
-                dispatchedAt = clock.now(),
-            )
-
-            client.publish(
-                topic = "${configuration.baseTopic}/${command.device.friendlyName}/set",
-                payload = command.payload
-                    .toString()
-                    .encodeToByteArray(),
-            )
+            dispatchEntityAction.dispatch(accepted = action) {
+                client.publish(
+                    topic = "${configuration.baseTopic}/${command.device.friendlyName}/set",
+                    payload = command.payload
+                        .toString()
+                        .encodeToByteArray(),
+                )
+            }
         } catch (exception: PublishException) {
             logger.warn(exception) {
                 "Failed to execute action for Zigbee device '${device.ieeeAddress}'."
@@ -142,8 +139,6 @@ class ZigbeeIntegrationAdapter(
                     occurredAt = clock.now(),
                 ),
             )
-
-            return IntegrationActionExecutor.Result.Claimed
         }
 
         return IntegrationActionExecutor.Result.Claimed

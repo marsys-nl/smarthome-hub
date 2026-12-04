@@ -25,6 +25,7 @@ import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.unit.celsius
 import network.marsys.smarthome.domain.unit.percent
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
@@ -35,9 +36,9 @@ import network.marsys.smarthome.hub.feature.integration.application.ports.outbou
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
 import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
+import network.marsys.smarthome.hub.integration.zigbee.helper.FakeDispatchEntityAction
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPublisher
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
-import network.marsys.smarthome.hub.integration.zigbee.helper.FakeMarkEntityActionDispatched
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeVerifyEntityActions
 import network.marsys.smarthome.hub.integration.zigbee.helper.entity
 import network.marsys.smarthome.hub.integration.zigbee.helper.withZigbeeIntegrationAdapter
@@ -51,10 +52,10 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 ) {
     test(name = "Executing an action for an unrelated entity should return not responsible") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
 
             withZigbeeIntegrationAdapter(
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light())
 
@@ -72,7 +73,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.NotResponsible)
 
-                expectThat(dispatcher.dispatched)
+                expectThat(dispatcher.requested)
                     .isEmpty()
 
                 expectThat(client.published)
@@ -86,10 +87,10 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for an unknown Zigbee device should return not responsible") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
 
             withZigbeeIntegrationAdapter(
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light())
 
@@ -107,7 +108,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.NotResponsible)
 
-                expectThat(dispatcher.dispatched)
+                expectThat(dispatcher.requested)
                     .isEmpty()
 
                 expectThat(client.published)
@@ -119,12 +120,12 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         }
     }
 
-    test(name = "Executing an on action should mark it as dispatched before publishing its command") {
+    test(name = "Executing an on action should publish its command through the action dispatcher") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
 
             withZigbeeIntegrationAdapter(
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light())
 
@@ -135,14 +136,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 val action = onAction()
 
-                val expected = FakeMarkEntityActionDispatched.Dispatch(
-                    accepted = action,
-                    dispatchedAt = instant,
-                )
-
                 client.onPublish = { _, _ ->
-                    expectThat(dispatcher.dispatched)
-                        .containsExactly(expected)
+                    expectThat(dispatcher.requested)
+                        .containsExactly(action)
                 }
 
                 val result = adapter.execute(action = action)
@@ -150,8 +146,8 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
-                expectThat(dispatcher.dispatched)
-                    .containsExactly(expected)
+                expectThat(dispatcher.requested)
+                    .containsExactly(action)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -210,6 +206,46 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         }
     }
 
+    test(name = "Skipping an action dispatch should not publish its command or produce lifecycle events") {
+        runTest {
+            val dispatcher = FakeDispatchEntityAction(
+                result = DispatchEntityAction.Result.Skipped,
+            )
+
+            withZigbeeIntegrationAdapter(
+                dispatchEntityAction = dispatcher,
+            ) { client, adapter ->
+                client.receive(light())
+
+                expectThat(awaitItem())
+                    .isA<EntityProvisioned>()
+
+                runCurrent()
+
+                client.onPublish = { _, _ ->
+                    error("A skipped action should not publish a command.")
+                }
+
+                val action = onAction()
+
+                val result = adapter.execute(action = action)
+
+                expectThat(result)
+                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                expectThat(dispatcher.requested)
+                    .containsExactly(action)
+
+                expectThat(client.published)
+                    .filter { it.topic.endsWith("/set") }
+                    .isEmpty()
+
+                runCurrent()
+                expectNoEvents()
+            }
+        }
+    }
+
     test(name = "Executing an action for a renamed device should use its current friendly name") {
         runTest {
             val query = FakeEntityQuery().apply {
@@ -254,14 +290,14 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for a device that became unsupported should fail the action") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
             withZigbeeIntegrationAdapter(
                 query = query,
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light(supported = true))
 
@@ -278,7 +314,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
-                expectThat(dispatcher.dispatched)
+                expectThat(dispatcher.requested)
                     .isEmpty()
 
                 expectThat(awaitItem())
@@ -301,14 +337,14 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for a disabled device should fail the action") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
             withZigbeeIntegrationAdapter(
                 query = query,
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light(disabled = false))
 
@@ -325,7 +361,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
-                expectThat(dispatcher.dispatched)
+                expectThat(dispatcher.requested)
                     .isEmpty()
 
                 expectThat(awaitItem())
@@ -348,14 +384,14 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for an unsuccessfully interviewed device should fail the action") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
             withZigbeeIntegrationAdapter(
                 query = query,
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light(state = ZigbeeInterviewState.SUCCESSFUL))
 
@@ -372,7 +408,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
-                expectThat(dispatcher.dispatched)
+                expectThat(dispatcher.requested)
                     .isEmpty()
 
                 expectThat(awaitItem())
@@ -395,10 +431,10 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an unsupported action should fail the action") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
 
             withZigbeeIntegrationAdapter(
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light())
 
@@ -427,7 +463,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                         ),
                     )
 
-                expectThat(dispatcher.dispatched)
+                expectThat(dispatcher.requested)
                     .isEmpty()
 
                 expectThat(client.published)
@@ -442,10 +478,10 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for a non-writable capability should fail the action") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
 
             withZigbeeIntegrationAdapter(
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light(stateAccess = 5))
 
@@ -469,7 +505,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                         ),
                     )
 
-                expectThat(dispatcher.dispatched)
+                expectThat(dispatcher.requested)
                     .isEmpty()
 
                 expectThat(client.published)
@@ -482,12 +518,12 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         }
     }
 
-    test(name = "Failing to publish an action should fail the dispatched action") {
+    test(name = "Failing to publish an action command should fail the action") {
         runTest {
-            val dispatcher = FakeMarkEntityActionDispatched()
+            val dispatcher = FakeDispatchEntityAction()
 
             withZigbeeIntegrationAdapter(
-                markEntityActionDispatched = dispatcher,
+                dispatchEntityAction = dispatcher,
             ) { client, adapter ->
                 client.receive(light())
 
@@ -507,13 +543,8 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
-                expectThat(dispatcher.dispatched)
-                    .containsExactly(
-                        FakeMarkEntityActionDispatched.Dispatch(
-                            accepted = action,
-                            dispatchedAt = instant,
-                        ),
-                    )
+                expectThat(dispatcher.requested)
+                    .containsExactly(action)
 
                 expectThat(awaitItem())
                     .isEqualTo(

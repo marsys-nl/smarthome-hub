@@ -13,6 +13,7 @@ import dev.nmarsman.expect.assertions.single
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.hub.feature.entity.application.helper.FakeEventStore
 import network.marsys.smarthome.hub.feature.entity.application.helper.RecordingEntityUpdatePublisher
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ExecuteEntityAction
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ProcessEntityEvent
 import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EntityActionDispatcher
@@ -53,7 +55,7 @@ val EntityActionLifecycleTest by testSuite(
 
             val fixture = EntityActionLifecycleFixture(
                 scope = backgroundScope,
-                dispatcher = { accepted ->
+                dispatch = { accepted ->
                     dispatched.complete(accepted)
                     awaitCancellation()
                 },
@@ -110,7 +112,7 @@ val EntityActionLifecycleTest by testSuite(
 
             val fixture = EntityActionLifecycleFixture(
                 scope = backgroundScope,
-                dispatcher = { accepted ->
+                dispatch = { accepted ->
                     dispatched.complete(accepted)
                     awaitCancellation()
                 },
@@ -155,7 +157,7 @@ val EntityActionLifecycleTest by testSuite(
         runTest {
             val fixture = EntityActionLifecycleFixture(
                 scope = backgroundScope,
-                dispatcher = {
+                dispatch = {
                     throw IllegalStateException("Dispatch failed.")
                 },
             )
@@ -252,9 +254,7 @@ val EntityActionLifecycleTest by testSuite(
         runTest {
             val fixture = EntityActionLifecycleFixture(
                 scope = backgroundScope,
-                dispatcher = {
-                    EntityActionDispatcher.Result.Unclaimed
-                },
+                responsible = false,
             )
 
             expectThat(fixture.executor.invoke(action = fixture.action))
@@ -292,90 +292,125 @@ val EntityActionLifecycleTest by testSuite(
         }
     }
 
-    test(name = "Completing an action should cancel its scheduled timeout") {
-        runTest {
-            val fixture = EntityActionLifecycleFixture(
-                scope = backgroundScope,
-            )
+    listOf(false, true).forEach { duringDispatch ->
+        test(name = "Completing an action should cancel its scheduled timeout (duringDispatch=$duringDispatch)") {
+            runTest {
+                val started = CompletableDeferred<EntityActionAccepted>()
+                val release = CompletableDeferred<Unit>()
 
-            expectThat(fixture.executor.invoke(action = fixture.action))
-                .isEqualTo(ExecuteEntityAction.Result.Accepted)
+                val fixture = EntityActionLifecycleFixture(
+                    scope = backgroundScope,
+                    dispatch = { accepted ->
+                        started.complete(accepted)
 
-            val accepted = fixture.history()
-                .filterIsInstance<EntityActionAccepted>()
-                .single()
-
-            val dispatchedAt = fixture.clock.now()
-
-            fixture.completionHandler.dispatched(
-                accepted = accepted,
-                dispatchedAt = dispatchedAt,
-            )
-
-            runCurrent()
-            advanceTimeBy(1.seconds)
-            runCurrent()
-
-            val observedAt = dispatchedAt + 1.seconds
-            val observed = OnOff(current = true)
-
-            val updated = CapabilityUpdated(
-                identifier = fixture.identifier,
-                capability = observed,
-                occurredAt = observedAt,
-            )
-
-            expectThat(fixture.recordingProcessor.invoke(event = updated))
-                .isEqualTo(ProcessEntityEvent.Result.Accepted)
-
-            expectThat(fixture.pending())
-                .single()
-
-            val completed = EntityActionCompleted(
-                accepted = accepted,
-                occurredAt = observedAt,
-            )
-
-            expectThat(
-                fixture.completionHandler.verify(
-                    identifier = fixture.identifier,
-                    capabilities = listOf(observed),
-                    receivedAt = observedAt,
-                ),
-            ).containsExactly(completed)
-
-            expectThat(fixture.recordingProcessor.invoke(event = completed))
-                .isEqualTo(ProcessEntityEvent.Result.Accepted)
-
-            expectThat(fixture.pending())
-                .isEmpty()
-
-            advanceTimeBy(fixture.timeout)
-            runCurrent()
-
-            expectThat(fixture.processed)
-                .containsExactly(updated, completed)
-
-            expectThat(fixture.history())
-                .containsExactly(
-                    fixture.provisioned,
-                    fixture.discovered,
-                    accepted,
-                    updated,
-                    completed,
+                        release.await()
+                    },
                 )
 
-            expectThat(fixture.publisher.updates.map { it.first })
-                .containsExactly(updated, completed)
+                val execution = async {
+                    fixture.executor.invoke(action = fixture.action)
+                }
+
+                try {
+                    runCurrent()
+
+                    val accepted = started.await()
+
+                    if (!duringDispatch) {
+                        release.complete(Unit)
+
+                        expectThat(execution.await())
+                            .isEqualTo(ExecuteEntityAction.Result.Accepted)
+                    } else {
+                        expectThat(execution.isActive)
+                            .isEqualTo(true)
+                    }
+
+                    val observedAt = fixture.clock.now()
+                    val observed = OnOff(current = true)
+
+                    val updated = CapabilityUpdated(
+                        identifier = fixture.identifier,
+                        capability = observed,
+                        occurredAt = observedAt,
+                    )
+
+                    expectThat(fixture.recordingProcessor.invoke(event = updated))
+                        .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+                    expectThat(fixture.pending())
+                        .single()
+
+                    val completed = EntityActionCompleted(
+                        accepted = accepted,
+                        occurredAt = observedAt,
+                    )
+
+                    val completions = fixture.completionHandler.verify(
+                        identifier = fixture.identifier,
+                        capabilities = listOf(observed),
+                        receivedAt = observedAt,
+                    )
+
+                    expectThat(completions)
+                        .containsExactly(completed)
+
+                    expectThat(
+                        fixture.recordingProcessor.invoke(
+                            event = completions.single(),
+                        ),
+                    ).isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+                    expectThat(fixture.pending())
+                        .isEmpty()
+
+                    if (duringDispatch) {
+                        expectThat(execution.isActive)
+                            .isEqualTo(true)
+
+                        release.complete(Unit)
+
+                        expectThat(execution.await())
+                            .isEqualTo(ExecuteEntityAction.Result.Accepted)
+                    }
+
+                    expectThat(
+                        fixture.completionHandler.verify(
+                            identifier = fixture.identifier,
+                            capabilities = listOf(observed),
+                            receivedAt = fixture.clock.now(),
+                        ),
+                    ).isEmpty()
+
+                    advanceTimeBy(fixture.timeout)
+                    runCurrent()
+
+                    expectThat(fixture.processed)
+                        .containsExactly(updated, completed)
+
+                    expectThat(fixture.history())
+                        .containsExactly(
+                            fixture.provisioned,
+                            fixture.discovered,
+                            accepted,
+                            updated,
+                            completed,
+                        )
+
+                    expectThat(fixture.publisher.updates.map { it.first })
+                        .containsExactly(updated, completed)
+                } finally {
+                    execution.cancelAndJoin()
+                }
+            }
         }
     }
 }
 
 private class EntityActionLifecycleFixture(
     scope: CoroutineScope,
-    dispatcher: EntityActionDispatcher = EntityActionDispatcher {
-        EntityActionDispatcher.Result.Claimed(count = 1)
-    },
+    responsible: Boolean = true,
+    dispatch: suspend (EntityActionAccepted) -> Unit = {},
     val timeout: Duration = 5.seconds,
 ) {
     val identifier = EntityIdentifier("light.kitchen")
@@ -406,13 +441,14 @@ private class EntityActionLifecycleFixture(
 
     val clock = Clock.System
 
+    private val synchronization = EntitySynchronization()
+
     val completionHandler = EntityActionCompletionHandler(
         scope = scope,
         clock = clock,
+        synchronization = synchronization,
         timeout = timeout,
     )
-
-    private val synchronization = EntitySynchronization()
 
     val processed = mutableListOf<Event>()
 
@@ -426,6 +462,18 @@ private class EntityActionLifecycleFixture(
     val recordingProcessor = ProcessEntityEvent { event ->
         processed.add(event)
         processor.invoke(event = event)
+    }
+
+    private val dispatcher = EntityActionDispatcher { accepted ->
+        if (responsible) {
+            completionHandler.dispatch(accepted = accepted) {
+                dispatch.invoke(accepted)
+            }
+
+            EntityActionDispatcher.Result.Claimed(count = 1)
+        } else {
+            EntityActionDispatcher.Result.Unclaimed
+        }
     }
 
     val executor = ExecuteEntityActionImpl(

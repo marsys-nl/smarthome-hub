@@ -7,8 +7,8 @@ import network.marsys.smarthome.hub.feature.entity.application.internal.EntitySy
 import network.marsys.smarthome.hub.feature.entity.application.internal.ExecuteEntityActionImpl
 import network.marsys.smarthome.hub.feature.entity.application.internal.FinishEntityAction
 import network.marsys.smarthome.hub.feature.entity.application.internal.RegisterEntityAction
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ExecuteEntityAction
-import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.MarkEntityActionDispatched
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ProcessEntityEvent
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.VerifyEntityActions
 import org.koin.dsl.binds
@@ -22,11 +22,12 @@ fun entityApplicationModule(
         EntityActionCompletionHandler(
             scope = entityCoroutineScope,
             clock = get(),
+            synchronization = get(),
             timeout = 15.seconds,
         )
     } binds arrayOf(
         RegisterEntityAction::class,
-        MarkEntityActionDispatched::class,
+        DispatchEntityAction::class,
         VerifyEntityActions::class,
         FinishEntityAction::class,
     )
