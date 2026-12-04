@@ -21,6 +21,7 @@ internal class EntityEventProcessor(
     private val store: EventStore,
     private val publisher: EntityUpdatePublisher,
     private val synchronization: EntitySynchronization,
+    private val finisher: FinishEntityAction,
 ) : ProcessEntityEvent {
     override suspend fun invoke(event: Event): ProcessEntityEvent.Result =
         synchronization.withLock(entity = event.identifier) {
@@ -34,16 +35,16 @@ internal class EntityEventProcessor(
                                 history = history + event,
                             )
 
-                            val events = listOf(event) + updated.completeActionsFor(event = event)
+                            store.append(event)
 
-                            store.append(*events.toTypedArray())
-
-                            events.forEach { event ->
-                                publisher.publish(
-                                    event = event,
-                                    entity = updated.entity,
-                                )
+                            if (event is EntityActionFinished) {
+                                finisher.finish(event = event)
                             }
+
+                            publisher.publish(
+                                event = event,
+                                entity = updated.entity,
+                            )
                         }
 
                         is ProcessEntityEvent.Result.Ignored -> {

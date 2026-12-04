@@ -16,9 +16,10 @@ import network.marsys.smarthome.domain.entity.EntityNaming
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.MarkEntityActionDispatched
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.VerifyEntityActions
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
-import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
@@ -38,11 +39,12 @@ import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceRegistry
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceStateRegistry
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeEntityRecognizer
-import network.marsys.smarthome.hub.integration.zigbee.internal.handler.stateHandlerFor
+import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeEntityStateHandler
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.ZigbeeEntityIdentifierMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.ZigbeeEntityActionMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.ZigbeeLightActionMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeLightStateMapper
+import network.marsys.smarthome.hub.integration.zigbee.internal.stateHandlerFor
 import network.marsys.smarthome.hub.integration.zigbee.internal.stateRequestPayload
 import kotlin.time.Clock
 
@@ -52,6 +54,8 @@ class ZigbeeIntegrationAdapter(
     private val client: MqttClient,
     private val publisher: EntityEventPublisher,
     private val query: EntityQuery,
+    private val markEntityActionDispatched: MarkEntityActionDispatched,
+    private val verifyEntityActions: VerifyEntityActions,
     private val clock: Clock,
     scope: CoroutineScope,
 ) : IntegrationAdapter, IntegrationActionExecutor {
@@ -116,6 +120,11 @@ class ZigbeeIntegrationAdapter(
         }
 
         try {
+            markEntityActionDispatched.dispatched(
+                accepted = action,
+                dispatchedAt = clock.now(),
+            )
+
             client.publish(
                 topic = "${configuration.baseTopic}/${command.device.friendlyName}/set",
                 payload = command.payload
@@ -201,32 +210,33 @@ class ZigbeeIntegrationAdapter(
     }
 
     private suspend fun processDeviceState(device: ZigbeeDevice, state: ZigbeeDeviceState) {
-        val updated = deviceStateRegistry.update(
+        val occurredAt = clock.now()
+
+        val merged = deviceStateRegistry.update(
             ieeeAddress = device.ieeeAddress,
             state = state,
         )
 
-        val result = compareState(
+        val evaluation = evaluateDeviceState(
             device = device,
-            state = updated,
+            state = state,
+            merged = merged,
         ) ?: return
 
         val identifier = entityIdentifierMapper.from(device)
 
-        when (result) {
+        when (val comparison = evaluation.comparison) {
             is EntityStateComparator.Result.DiscoveryRequired ->
                 publisher.publish(
                     EntityDiscovered(
                         identifier = identifier,
-                        state = result.state,
-                        occurredAt = clock.now(),
+                        state = comparison.state,
+                        occurredAt = occurredAt,
                     ),
                 )
 
             is EntityStateComparator.Result.CapabilitiesChanged -> {
-                val occurredAt = clock.now()
-
-                result.capabilities.forEach { capability ->
+                comparison.capabilities.forEach { capability ->
                     publisher.publish(
                         CapabilityUpdated(
                             identifier = identifier,
@@ -237,7 +247,15 @@ class ZigbeeIntegrationAdapter(
                 }
             }
 
-            is EntityStateComparator.Result.Unchanged -> Unit
+            is EntityStateComparator.Result.Unchanged, null -> Unit
+        }
+
+        verifyEntityActions.verify(
+            identifier = identifier,
+            capabilities = evaluation.capabilities,
+            receivedAt = occurredAt,
+        ).forEach {
+            publisher.publish(event = it)
         }
     }
 
@@ -292,10 +310,11 @@ class ZigbeeIntegrationAdapter(
         )
     }
 
-    private suspend fun compareState(
+    private suspend fun evaluateDeviceState(
         device: ZigbeeDevice,
         state: ZigbeeDeviceState,
-    ): EntityStateComparator.Result? {
+        merged: ZigbeeDeviceState,
+    ): ZigbeeEntityStateHandler.Result? {
         val type = entityRecognizer.recognize(device)
             ?: return null
 
@@ -306,10 +325,11 @@ class ZigbeeIntegrationAdapter(
             identifier = entityIdentifierMapper.from(device),
         ) ?: return null
 
-        return handler.compare(
+        return handler.evaluate(
             entity = entity,
             device = device,
-            state = state,
+            changes = state,
+            merged = merged,
         )
     }
 

@@ -13,9 +13,10 @@ kotlin {
 
 dependencies {
     implementation(projects.common.annotations)
+    implementation(projects.feature.entity.application)
+    implementation(projects.feature.entity.domain)
     implementation(projects.feature.integration.application)
     implementation(projects.feature.integration.domain)
-    implementation(projects.feature.entity.domain)
     implementation(projects.infrastructure.mqtt)
 
     implementation(libs.bundles.kotlin.logging)

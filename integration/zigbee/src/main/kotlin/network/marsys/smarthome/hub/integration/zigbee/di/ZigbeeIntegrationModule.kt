@@ -17,6 +17,8 @@ fun zigbeeIntegrationModule() = module {
             client = get<MqttClient>(),
             publisher = get(),
             query = get(),
+            markEntityActionDispatched = get(),
+            verifyEntityActions = get(),
             clock = get(),
             scope = get(named("integrationCoroutineScope")),
         )
