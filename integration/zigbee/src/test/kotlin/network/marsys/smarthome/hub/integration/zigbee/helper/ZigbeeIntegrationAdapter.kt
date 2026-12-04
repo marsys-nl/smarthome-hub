@@ -6,6 +6,8 @@ import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.assertions.containsExactly
 import kotlinx.coroutines.test.TestScope
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.MarkEntityActionDispatched
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.VerifyEntityActions
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
 import network.marsys.smarthome.hub.integration.zigbee.ZigbeeIntegrationAdapter
@@ -17,6 +19,11 @@ internal suspend fun TestScope.withZigbeeIntegrationAdapter(
     instant: Instant = Instant.parse("2026-01-01T12:00:00Z"),
     query: EntityQuery = FakeEntityQuery(),
     publisher: FakeEntityEventPublisher = FakeEntityEventPublisher(),
+    markEntityActionDispatched: MarkEntityActionDispatched = { _, _ -> },
+    verifyEntityActions: VerifyEntityActions = { _, _, _ -> emptyList() },
+    clock: Clock = object : Clock {
+        override fun now(): Instant = instant
+    },
     block: suspend ReceiveTurbine<Event>.(FakeMqttClient, ZigbeeIntegrationAdapter) -> Unit,
 ) {
     val client = FakeMqttClient()
@@ -26,10 +33,10 @@ internal suspend fun TestScope.withZigbeeIntegrationAdapter(
         client = client,
         query = query,
         publisher = publisher,
+        markEntityActionDispatched = markEntityActionDispatched,
+        verifyEntityActions = verifyEntityActions,
         scope = backgroundScope,
-        clock = object : Clock {
-            override fun now(): Instant = instant
-        },
+        clock = clock,
     )
 
     publisher.events.test {

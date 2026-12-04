@@ -7,7 +7,6 @@ import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.En
 import network.marsys.smarthome.hub.feature.entity.application.ports.outbound.EventStore
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.EntityAggregate
-import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import kotlin.time.Clock
 
@@ -16,7 +15,8 @@ internal class ExecuteEntityActionImpl(
     private val processor: ProcessEntityEvent,
     private val store: EventStore,
     private val synchronization: EntitySynchronization,
-    private val scheduler: EntityActionTimeoutScheduler,
+    private val registerer: RegisterEntityAction,
+    private val clock: Clock,
 ) : ExecuteEntityAction {
     override suspend fun invoke(action: Entity.Action): ExecuteEntityAction.Result =
         synchronization.withLock(entity = action.entity) {
@@ -33,7 +33,12 @@ internal class ExecuteEntityActionImpl(
                 .also { decision ->
                     if (decision is EntityActionDecision.Accepted) {
                         store.append(*decision.events.toTypedArray())
-                        scheduler.schedule(accepted = decision.accepted)
+                        registerer.register(
+                            decision = decision,
+                            onTimeout = { event ->
+                                processor.invoke(event = event)
+                            },
+                        )
                     }
                 }
         }.let {
@@ -50,7 +55,7 @@ internal class ExecuteEntityActionImpl(
                         processor.invoke(
                             event = EntityActionFailed(
                                 accepted = decision.accepted,
-                                occurredAt = Clock.System.now(),
+                                occurredAt = clock.now(),
                             ),
                         ).let {
                             ExecuteEntityAction.Result.NotFound

@@ -4,6 +4,7 @@ import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.hub.feature.entity.application.helper.FakeEventStore
 import network.marsys.smarthome.hub.feature.entity.application.helper.RecordingEntityUpdatePublisher
 import network.marsys.smarthome.hub.feature.entity.domain.EntityAggregate
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFinished
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 
 private class ActionCompletionProcessorFixture(
@@ -17,6 +18,9 @@ private class ActionCompletionProcessorFixture(
         store = store,
         publisher = publisher,
         synchronization = EntitySynchronization(),
+        finisher = {
+            finished += it
+        },
     )
 
     suspend fun history(): List<Event> =
@@ -28,4 +32,7 @@ private class ActionCompletionProcessorFixture(
 
     val published: List<Event>
         get() = publisher.updates.map { it.first }
+
+    val finished: List<EntityActionFinished>
+        field = mutableListOf<EntityActionFinished>()
 }

@@ -1,7 +1,7 @@
 package network.marsys.smarthome.hub.feature.entity.application.helper
 
 import kotlinx.coroutines.test.TestScope
-import network.marsys.smarthome.hub.feature.entity.application.internal.EntityActionTimeoutScheduler
+import network.marsys.smarthome.hub.feature.entity.application.internal.EntityActionCompletionHandler
 import network.marsys.smarthome.hub.feature.entity.application.internal.EntitySynchronization
 import network.marsys.smarthome.hub.feature.entity.application.internal.ExecuteEntityActionImpl
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.ProcessEntityEvent
@@ -15,6 +15,7 @@ internal fun TestScope.actionExecutor(
     store: EventStore,
     processor: ProcessEntityEvent,
     timeout: Duration,
+    clock: Clock = Clock.System,
     dispatch: suspend (EntityActionAccepted) -> EntityActionDispatcher.Result = {
         EntityActionDispatcher.Result.Unclaimed
     },
@@ -28,11 +29,11 @@ internal fun TestScope.actionExecutor(
         processor = processor,
         store = store,
         synchronization = EntitySynchronization(),
-        scheduler = EntityActionTimeoutScheduler(
-            processor = processor,
+        registerer = EntityActionCompletionHandler(
             scope = backgroundScope,
-            clock = Clock.System,
+            clock = clock,
             timeout = timeout,
         ),
+        clock = clock,
     )
 }

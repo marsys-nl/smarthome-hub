@@ -16,6 +16,7 @@ import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.capability.OnOff
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.unit.percent
+import network.marsys.smarthome.hub.feature.entity.application.internal.EntityActionCompletionHandler
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
@@ -50,7 +51,7 @@ val EntityActionCompletionHandlerTest by testSuite(
         accepted = accepted,
     )
 
-    val observed = Brightness(current = 76.percent)
+    val capabilities = Brightness(current = 76.percent)
 
     testSuite(
         name = "Configuration",
@@ -91,8 +92,8 @@ val EntityActionCompletionHandlerTest by testSuite(
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = occurredAt,
+                        capabilities = listOf(capabilities),
+                        receivedAt = occurredAt,
                     ),
                 ).isEmpty()
             }
@@ -107,14 +108,14 @@ val EntityActionCompletionHandlerTest by testSuite(
 
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = occurredAt,
+                        capabilities = listOf(capabilities),
+                        receivedAt = occurredAt,
                     ),
                 ).isEmpty()
             }
@@ -131,12 +132,12 @@ val EntityActionCompletionHandlerTest by testSuite(
 
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt + 5.seconds,
+                    dispatchedAt = occurredAt + 5.seconds,
                 )
 
                 val observedAt = occurredAt + 2.seconds
@@ -144,8 +145,8 @@ val EntityActionCompletionHandlerTest by testSuite(
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = observedAt,
+                        capabilities = listOf(capabilities),
+                        receivedAt = observedAt,
                     ),
                 ).containsExactly(
                     EntityActionCompleted(
@@ -170,7 +171,7 @@ val EntityActionCompletionHandlerTest by testSuite(
                 handler.register(decision = decision) {}
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 val observedAt = occurredAt + 1.seconds
@@ -178,11 +179,11 @@ val EntityActionCompletionHandlerTest by testSuite(
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(
+                        capabilities = listOf(
                             OnOff(current = true),
-                            observed,
+                            capabilities,
                         ),
-                        occurredAt = observedAt,
+                        receivedAt = observedAt,
                     ),
                 ).isEqualTo(
                     listOf(
@@ -205,14 +206,14 @@ val EntityActionCompletionHandlerTest by testSuite(
                 handler.register(decision = decision) {}
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = occurredAt,
+                        capabilities = listOf(capabilities),
+                        receivedAt = occurredAt,
                     ),
                 ).isEqualTo(
                     listOf(
@@ -235,14 +236,14 @@ val EntityActionCompletionHandlerTest by testSuite(
                 handler.register(decision = decision) {}
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 expectThat(
                     handler.verify(
                         identifier = EntityIdentifier("light.kitchen"),
-                        observed = listOf(observed),
-                        occurredAt = occurredAt + 1.seconds,
+                        capabilities = listOf(capabilities),
+                        receivedAt = occurredAt + 1.seconds,
                     ),
                 ).isEmpty()
             }
@@ -258,14 +259,14 @@ val EntityActionCompletionHandlerTest by testSuite(
                 handler.register(decision = decision) {}
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt + 2.seconds,
+                    dispatchedAt = occurredAt + 2.seconds,
                 )
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = occurredAt + 1.seconds,
+                        capabilities = listOf(capabilities),
+                        receivedAt = occurredAt + 1.seconds,
                     ),
                 ).isEmpty()
             }
@@ -281,17 +282,17 @@ val EntityActionCompletionHandlerTest by testSuite(
                 handler.register(decision = decision) {}
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(
+                        capabilities = listOf(
                             OnOff(current = true),
                             Brightness(current = 75.percent),
                         ),
-                        occurredAt = occurredAt + 1.seconds,
+                        receivedAt = occurredAt + 1.seconds,
                     ),
                 ).isEmpty()
             }
@@ -307,14 +308,14 @@ val EntityActionCompletionHandlerTest by testSuite(
                 handler.register(decision = decision) {}
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = emptyList(),
-                        occurredAt = occurredAt + 1.seconds,
+                        capabilities = emptyList(),
+                        receivedAt = occurredAt + 1.seconds,
                     ),
                 ).isEmpty()
             }
@@ -375,7 +376,7 @@ val EntityActionCompletionHandlerTest by testSuite(
 
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt + 5.seconds,
+                    dispatchedAt = occurredAt + 5.seconds,
                 )
 
                 advanceTimeBy(9_999.milliseconds)
@@ -397,8 +398,8 @@ val EntityActionCompletionHandlerTest by testSuite(
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = clock.now(),
+                        capabilities = listOf(capabilities),
+                        receivedAt = clock.now(),
                     ),
                 ).isEmpty()
             }
@@ -475,19 +476,19 @@ val EntityActionCompletionHandlerTest by testSuite(
 
                     handler.dispatched(
                         accepted = accepted,
-                        occurredAt = occurredAt,
+                        dispatchedAt = occurredAt,
                     )
 
                     runCurrent()
-                    advanceTimeBy(5_000)
+                    advanceTimeBy(5_000.milliseconds)
 
                     handler.finish(event = event)
 
                     expectThat(
                         handler.verify(
                             identifier = identifier,
-                            observed = listOf(observed),
-                            occurredAt = occurredAt + 6.seconds,
+                            capabilities = listOf(capabilities),
+                            receivedAt = occurredAt + 6.seconds,
                         ),
                     ).isEmpty()
 
@@ -516,8 +517,8 @@ val EntityActionCompletionHandlerTest by testSuite(
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = occurredAt,
+                        capabilities = listOf(capabilities),
+                        receivedAt = occurredAt,
                     ),
                 ).isEmpty()
             }
@@ -538,7 +539,7 @@ val EntityActionCompletionHandlerTest by testSuite(
 
                 handler.dispatched(
                     accepted = accepted,
-                    occurredAt = occurredAt,
+                    dispatchedAt = occurredAt,
                 )
 
                 runCurrent()
@@ -568,7 +569,7 @@ val EntityActionCompletionHandlerTest by testSuite(
 
                 handler.dispatched(
                     accepted = replacement,
-                    occurredAt = replacement.occurredAt,
+                    dispatchedAt = replacement.occurredAt,
                 )
 
                 runCurrent()
@@ -576,18 +577,18 @@ val EntityActionCompletionHandlerTest by testSuite(
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(observed),
-                        occurredAt = occurredAt + 6.seconds,
+                        capabilities = listOf(capabilities),
+                        receivedAt = occurredAt + 6.seconds,
                     ),
                 ).isEmpty()
 
                 expectThat(
                     handler.verify(
                         identifier = identifier,
-                        observed = listOf(
+                        capabilities = listOf(
                             Brightness(current = 80.percent),
                         ),
-                        occurredAt = occurredAt + 6.seconds,
+                        receivedAt = occurredAt + 6.seconds,
                     ),
                 ).isEqualTo(
                     listOf(
@@ -643,14 +644,14 @@ val EntityActionCompletionHandlerTest by testSuite(
 
             handler.dispatched(
                 accepted = accepted,
-                occurredAt = occurredAt + 15.seconds,
+                dispatchedAt = occurredAt + 15.seconds,
             )
 
             expectThat(
                 handler.verify(
                     identifier = identifier,
-                    observed = listOf(observed),
-                    occurredAt = occurredAt + 16.seconds,
+                    capabilities = listOf(capabilities),
+                    receivedAt = occurredAt + 16.seconds,
                 ),
             ).isEqualTo(
                 listOf(
@@ -700,7 +701,7 @@ val EntityActionCompletionHandlerTest by testSuite(
 
             handler.dispatched(
                 accepted = accepted,
-                occurredAt = occurredAt,
+                dispatchedAt = occurredAt,
             )
 
             runCurrent()
@@ -713,8 +714,8 @@ val EntityActionCompletionHandlerTest by testSuite(
             expectThat(
                 handler.verify(
                     identifier = identifier,
-                    observed = listOf(observed),
-                    occurredAt = completed.occurredAt,
+                    capabilities = listOf(capabilities),
+                    receivedAt = completed.occurredAt,
                 ),
             ).isEmpty()
         }

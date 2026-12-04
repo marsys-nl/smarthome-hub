@@ -3,6 +3,7 @@ package network.marsys.smarthome.hub.integration.zigbee
 import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.Assertion
 import dev.nmarsman.expect.api.expectThat
+import dev.nmarsman.expect.assertions.containsExactly
 import dev.nmarsman.expect.assertions.filter
 import dev.nmarsman.expect.assertions.isA
 import dev.nmarsman.expect.assertions.isEmpty
@@ -26,15 +27,22 @@ import network.marsys.smarthome.domain.unit.celsius
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
 import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionExecutor
+import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
 import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
+import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPublisher
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
+import network.marsys.smarthome.hub.integration.zigbee.helper.FakeMarkEntityActionDispatched
+import network.marsys.smarthome.hub.integration.zigbee.helper.FakeVerifyEntityActions
 import network.marsys.smarthome.hub.integration.zigbee.helper.entity
 import network.marsys.smarthome.hub.integration.zigbee.helper.withZigbeeIntegrationAdapter
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,7 +51,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 ) {
     test(name = "Executing an action for an unrelated entity should return not responsible") {
         runTest {
-            withZigbeeIntegrationAdapter { client, adapter ->
+            val dispatcher = FakeMarkEntityActionDispatched()
+
+            withZigbeeIntegrationAdapter(
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light())
 
                 expectThat(awaitItem())
@@ -60,6 +72,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.NotResponsible)
 
+                expectThat(dispatcher.dispatched)
+                    .isEmpty()
+
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
                     .isEmpty()
@@ -71,7 +86,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for an unknown Zigbee device should return not responsible") {
         runTest {
-            withZigbeeIntegrationAdapter { client, adapter ->
+            val dispatcher = FakeMarkEntityActionDispatched()
+
+            withZigbeeIntegrationAdapter(
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light())
 
                 expectThat(awaitItem())
@@ -88,6 +107,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.NotResponsible)
 
+                expectThat(dispatcher.dispatched)
+                    .isEmpty()
+
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
                     .isEmpty()
@@ -97,9 +119,13 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         }
     }
 
-    test(name = "Executing an on action should publish an on command") {
+    test(name = "Executing an on action should mark it as dispatched before publishing its command") {
         runTest {
-            withZigbeeIntegrationAdapter { client, adapter ->
+            val dispatcher = FakeMarkEntityActionDispatched()
+
+            withZigbeeIntegrationAdapter(
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light())
 
                 expectThat(awaitItem())
@@ -107,12 +133,25 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 runCurrent()
 
-                val result = adapter.execute(
-                    action = onAction(),
+                val action = onAction()
+
+                val expected = FakeMarkEntityActionDispatched.Dispatch(
+                    accepted = action,
+                    dispatchedAt = instant,
                 )
+
+                client.onPublish = { _, _ ->
+                    expectThat(dispatcher.dispatched)
+                        .containsExactly(expected)
+                }
+
+                val result = adapter.execute(action = action)
 
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                expectThat(dispatcher.dispatched)
+                    .containsExactly(expected)
 
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
@@ -215,11 +254,15 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for a device that became unsupported should fail the action") {
         runTest {
+            val dispatcher = FakeMarkEntityActionDispatched()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, adapter ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light(supported = true))
 
                 runCurrent()
@@ -234,6 +277,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                expectThat(dispatcher.dispatched)
+                    .isEmpty()
 
                 expectThat(awaitItem())
                     .isEqualTo(
@@ -255,11 +301,15 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for a disabled device should fail the action") {
         runTest {
+            val dispatcher = FakeMarkEntityActionDispatched()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, adapter ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light(disabled = false))
 
                 runCurrent()
@@ -274,6 +324,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                expectThat(dispatcher.dispatched)
+                    .isEmpty()
 
                 expectThat(awaitItem())
                     .isEqualTo(
@@ -295,11 +348,15 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for an unsuccessfully interviewed device should fail the action") {
         runTest {
+            val dispatcher = FakeMarkEntityActionDispatched()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, adapter ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light(state = ZigbeeInterviewState.SUCCESSFUL))
 
                 runCurrent()
@@ -314,6 +371,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                expectThat(dispatcher.dispatched)
+                    .isEmpty()
 
                 expectThat(awaitItem())
                     .isEqualTo(
@@ -335,7 +395,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an unsupported action should fail the action") {
         runTest {
-            withZigbeeIntegrationAdapter { client, adapter ->
+            val dispatcher = FakeMarkEntityActionDispatched()
+
+            withZigbeeIntegrationAdapter(
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light())
 
                 expectThat(awaitItem())
@@ -363,6 +427,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                         ),
                     )
 
+                expectThat(dispatcher.dispatched)
+                    .isEmpty()
+
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
                     .isEmpty()
@@ -375,7 +442,11 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
     test(name = "Executing an action for a non-writable capability should fail the action") {
         runTest {
-            withZigbeeIntegrationAdapter { client, adapter ->
+            val dispatcher = FakeMarkEntityActionDispatched()
+
+            withZigbeeIntegrationAdapter(
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light(stateAccess = 5))
 
                 expectThat(awaitItem())
@@ -398,6 +469,9 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                         ),
                     )
 
+                expectThat(dispatcher.dispatched)
+                    .isEmpty()
+
                 expectThat(client.published)
                     .filter { it.topic.endsWith("/set") }
                     .isEmpty()
@@ -408,9 +482,13 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         }
     }
 
-    test(name = "Failing to publish an action should fail the action") {
+    test(name = "Failing to publish an action should fail the dispatched action") {
         runTest {
-            withZigbeeIntegrationAdapter { client, adapter ->
+            val dispatcher = FakeMarkEntityActionDispatched()
+
+            withZigbeeIntegrationAdapter(
+                markEntityActionDispatched = dispatcher,
+            ) { client, adapter ->
                 client.receive(light())
 
                 expectThat(awaitItem())
@@ -428,6 +506,14 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
                 expectThat(result)
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                expectThat(dispatcher.dispatched)
+                    .containsExactly(
+                        FakeMarkEntityActionDispatched.Dispatch(
+                            accepted = action,
+                            dispatchedAt = instant,
+                        ),
+                    )
 
                 expectThat(awaitItem())
                     .isEqualTo(
@@ -501,30 +587,42 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         }
     }
 
-    test(name = "Executing an action should only update entity state after receiving device state") {
+    test(name = "Executing an action should only update state and complete the action after receiving device state") {
         runTest {
+            val action = onAction()
+
             val query = FakeEntityQuery().apply {
                 register(
                     entity = entity(
                         state = Light.State.Known(
                             onOff = required(OnOff(current = false)),
-                            brightness = optional(Brightness(current = 50.0.percent)),
+                            brightness = optional(
+                                Brightness(current = 50.percent),
+                            ),
                         ),
                     ),
                 )
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, adapter ->
+            val completed = EntityActionCompleted(
+                accepted = action,
+                occurredAt = instant,
+            )
+
+            val verifier = FakeVerifyEntityActions(
+                completed = listOf(completed),
+            )
+
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, adapter ->
                 client.receive(light())
 
                 runCurrent()
                 expectNoEvents()
 
-                val result = adapter.execute(
-                    action = onAction(),
-                )
-
-                expectThat(result)
+                expectThat(adapter.execute(action = action))
                     .isEqualTo(IntegrationActionExecutor.Result.Claimed)
 
                 expectThat(client.published)
@@ -532,14 +630,183 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                     .single()
 
                 runCurrent()
-
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .isEmpty()
+
+                client.receive(
+                    topic = "zigbee2mqtt/light.kitchen",
+                    payload = """{"state": "ON"}""",
+                )
+
+                expectThat(awaitItem())
+                    .isEqualTo(
+                        CapabilityUpdated(
+                            identifier = action.identifier,
+                            capability = OnOff(current = true),
+                            occurredAt = instant,
+                        ),
+                    )
+
+                expectThat(awaitItem())
+                    .isEqualTo(completed)
+
+                runCurrent()
+                expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        FakeVerifyEntityActions.Verification(
+                            identifier = action.identifier,
+                            capabilities = listOf(
+                                OnOff(current = true),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
+            }
+        }
+    }
+
+    test(name = "Receiving an unchanged state should still verify and complete actions") {
+        runTest {
+            val action = onAction()
+
+            val query = FakeEntityQuery().apply {
+                register(
+                    entity = entity(
+                        state = Light.State.Known(
+                            onOff = required(OnOff(current = true)),
+                            brightness = optional(
+                                Brightness(current = 50.percent),
+                            ),
+                        ),
+                    ),
+                )
+            }
+
+            val completed = EntityActionCompleted(
+                accepted = action,
+                occurredAt = instant,
+            )
+
+            val verifier = FakeVerifyEntityActions(
+                completed = listOf(completed),
+            )
+
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, adapter ->
+                client.receive(light())
+
+                runCurrent()
+                expectNoEvents()
+
+                expectThat(adapter.execute(action = action))
+                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                runCurrent()
+                expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .isEmpty()
 
                 client.receive(
                     topic = "zigbee2mqtt/light.kitchen",
                     payload = """
                         {
-                            "state": "ON"
+                            "state": "ON",
+                            "brightness": 127
+                        }
+                    """.trimIndent(),
+                )
+
+                expectThat(awaitItem())
+                    .isEqualTo(completed)
+
+                runCurrent()
+                expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        FakeVerifyEntityActions.Verification(
+                            identifier = action.identifier,
+                            capabilities = listOf(
+                                OnOff(current = true),
+                                Brightness(current = 50.percent),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
+            }
+        }
+    }
+
+    test(name = "Action verification should preserve the original state observation timestamp") {
+        runTest {
+            var currentTime = instant
+
+            val clock = object : Clock {
+                override fun now(): Instant = currentTime
+            }
+
+            val action = onAction()
+
+            val query = FakeEntityQuery().apply {
+                register(
+                    entity = entity(
+                        state = Light.State.Known(
+                            onOff = required(OnOff(current = false)),
+                            brightness = optional(
+                                Brightness(current = 50.percent),
+                            ),
+                        ),
+                    ),
+                )
+            }
+
+            val completed = EntityActionCompleted(
+                accepted = action,
+                occurredAt = instant,
+            )
+
+            val verifier = FakeVerifyEntityActions(
+                completed = listOf(completed),
+            )
+
+            val publisher = FakeEntityEventPublisher { event ->
+                if (event is CapabilityUpdated) {
+                    expectThat(verifier.verifications)
+                        .isEmpty()
+
+                    currentTime += 5.seconds
+                }
+
+                EntityEventPublisher.Result.Accepted
+            }
+
+            withZigbeeIntegrationAdapter(
+                query = query,
+                publisher = publisher,
+                verifyEntityActions = verifier,
+                clock = clock,
+            ) { client, adapter ->
+                client.receive(light())
+
+                runCurrent()
+                expectNoEvents()
+
+                expectThat(adapter.execute(action = action))
+                    .isEqualTo(IntegrationActionExecutor.Result.Claimed)
+
+                client.receive(
+                    topic = "zigbee2mqtt/light.kitchen",
+                    payload = """
+                        {
+                            "state": "ON",
+                            "brightness": 127
                         }
                     """.trimIndent(),
                 )
@@ -547,14 +814,32 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 expectThat(awaitItem())
                     .isEqualTo(
                         CapabilityUpdated(
-                            identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                            identifier = action.identifier,
                             capability = OnOff(current = true),
                             occurredAt = instant,
                         ),
                     )
 
+                expectThat(awaitItem())
+                    .isEqualTo(completed)
+
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(clock.now())
+                    .isEqualTo(instant + 5.seconds)
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        FakeVerifyEntityActions.Verification(
+                            identifier = action.identifier,
+                            capabilities = listOf(
+                                OnOff(current = true),
+                                Brightness(current = 50.percent),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
             }
         }
     }

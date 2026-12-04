@@ -1,4 +1,4 @@
-package network.marsys.smarthome.hub.feature.entity.application
+package network.marsys.smarthome.hub.feature.entity.application.internal
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -9,6 +9,8 @@ import kotlinx.coroutines.launch
 import network.marsys.smarthome.domain.capability.Capability
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.satisfiedBy
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.MarkEntityActionDispatched
+import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.VerifyEntityActions
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
@@ -19,11 +21,11 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-class EntityActionCompletionHandler(
+internal class EntityActionCompletionHandler(
     private val scope: CoroutineScope,
     private val clock: Clock,
     private val timeout: Duration = 15.seconds,
-) {
+) : RegisterEntityAction, MarkEntityActionDispatched, VerifyEntityActions, FinishEntityAction {
     private val actions = mutableMapOf<EntityActionAccepted, Entry>()
 
     init {
@@ -32,7 +34,7 @@ class EntityActionCompletionHandler(
         }
     }
 
-    fun register(
+    override fun register(
         decision: EntityActionDecision.Accepted,
         onTimeout: suspend (EntityActionFailed) -> Unit,
     ) {
@@ -73,35 +75,35 @@ class EntityActionCompletionHandler(
         job.start()
     }
 
-    fun dispatched(accepted: EntityActionAccepted, occurredAt: Instant): Unit =
+    override fun dispatched(accepted: EntityActionAccepted, dispatchedAt: Instant): Unit =
         synchronized(actions) {
             val entry = actions[accepted] as? Entry.Registered
                 ?: return
 
             actions[accepted] = Entry.Dispatched(
-                dispatchedAt = occurredAt,
+                dispatchedAt = dispatchedAt,
                 job = entry.job,
             )
         }
 
-    fun verify(
+    override fun verify(
         identifier: EntityIdentifier,
-        observed: Collection<Capability<*, *>>,
-        occurredAt: Instant,
+        capabilities: List<Capability<*, *>>,
+        receivedAt: Instant,
     ): List<EntityActionCompleted> =
         synchronized(actions) {
             actions.mapNotNull { (accepted, entry) ->
                 if (
                     entry is Entry.Dispatched &&
                     accepted.identifier == identifier &&
-                    occurredAt >= entry.dispatchedAt &&
-                    observed.any {
+                    receivedAt >= entry.dispatchedAt &&
+                    capabilities.any {
                         accepted.action.satisfiedBy(observed = it)
                     }
                 ) {
                     EntityActionCompleted(
                         accepted = accepted,
-                        occurredAt = occurredAt,
+                        occurredAt = receivedAt,
                     )
                 } else {
                     null
@@ -109,7 +111,7 @@ class EntityActionCompletionHandler(
             }
         }
 
-    fun finish(event: EntityActionFinished) {
+    override fun finish(event: EntityActionFinished) {
         val job = synchronized(actions) {
             actions.remove(event.accepted)?.job
         }

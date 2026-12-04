@@ -34,9 +34,11 @@ import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
+import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPublisher
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
+import network.marsys.smarthome.hub.integration.zigbee.helper.FakeVerifyEntityActions
 import network.marsys.smarthome.hub.integration.zigbee.helper.entity
 import network.marsys.smarthome.hub.integration.zigbee.helper.withZigbeeIntegrationAdapter
 import kotlin.time.Instant
@@ -518,11 +520,15 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
     test(name = "Receiving state for a provisioned light should discover the entity") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(light())
 
                 client.receive(
@@ -548,6 +554,18 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        FakeVerifyEntityActions.Verification(
+                            identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                            capabilities = listOf(
+                                OnOff(current = true),
+                                Brightness(current = 50.percent),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
             }
         }
     }
@@ -583,13 +601,17 @@ val ZigbeeIntegrationAdapterTest by testSuite(
         }
     }
 
-    test(name = "Receiving state without a required capability should not discover the entity") {
+    test(name = "Receiving an incomplete state should verify capabilities without discovering the entity") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(light())
 
                 client.receive(
@@ -599,17 +621,32 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        FakeVerifyEntityActions.Verification(
+                            identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                            capabilities = listOf(
+                                Brightness(current = 50.percent),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
             }
         }
     }
 
-    test(name = "Receiving complementary partial states should discover the entity when all required capabilities become available") {
+    test(name = "Receiving complementary partial states should discover the entity and verify each observation independently") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(light())
 
                 client.receive(
@@ -619,6 +656,19 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                val identifier = EntityIdentifier("zigbee.0x943469fffeb3c843")
+
+                val brightnessVerification = FakeVerifyEntityActions.Verification(
+                    identifier = identifier,
+                    capabilities = listOf(
+                        Brightness(current = 50.percent),
+                    ),
+                    receivedAt = instant,
+                )
+
+                expectThat(verifier.verifications)
+                    .containsExactly(brightnessVerification)
 
                 client.receive(
                     topic = "zigbee2mqtt/light.kitchen",
@@ -628,25 +678,42 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                 expectThat(awaitItem())
                     .isA<EntityDiscovered>()
                     .get(EntityDiscovered::state)
-                    .isA<Light.State.Known>()
-                    .with(Light.State.Known::onOff) {
-                        isA<Capability.Required<OnOff>>()
-                    }
-                    .with(Light.State.Known::brightness) {
-                        isA<Capability.Available<Brightness>>()
-                    }
+                    .isEqualTo(
+                        Light.State.Known(
+                            onOff = required(OnOff(current = true)),
+                            brightness = optional(
+                                Brightness(current = 50.percent),
+                            ),
+                        ),
+                    )
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        brightnessVerification,
+                        FakeVerifyEntityActions.Verification(
+                            identifier = identifier,
+                            capabilities = listOf(
+                                OnOff(current = true),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
             }
         }
     }
 
     test(name = "Receiving state before successful provisioning should postpone discovery") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery()
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(light())
 
                 expectThat(awaitItem())
@@ -659,6 +726,9 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .isEmpty()
 
                 query.register(entity())
 
@@ -686,6 +756,7 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
     test(name = "Receiving changed state for a discovered entity should publish capability updates") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(
                     entity(
@@ -697,7 +768,10 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                 )
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(light())
 
                 client.receive(
@@ -731,17 +805,33 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        FakeVerifyEntityActions.Verification(
+                            identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                            capabilities = listOf(
+                                OnOff(current = false),
+                                Brightness(current = 100.percent),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
             }
         }
     }
 
     test(name = "Receiving invalid device state should preserve previously received state and not stop message processing") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(light())
 
                 client.receive(
@@ -752,6 +842,17 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                 runCurrent()
                 expectNoEvents()
 
+                val brightnessVerification = FakeVerifyEntityActions.Verification(
+                    identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                    capabilities = listOf(
+                        Brightness(current = 50.percent),
+                    ),
+                    receivedAt = instant,
+                )
+
+                expectThat(verifier.verifications)
+                    .containsExactly(brightnessVerification)
+
                 client.receive(
                     topic = "zigbee2mqtt/light.kitchen",
                     payload = "invalid-json",
@@ -759,6 +860,9 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(brightnessVerification)
 
                 client.receive(
                     topic = "zigbee2mqtt/light.kitchen",
@@ -778,17 +882,33 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .containsExactly(
+                        brightnessVerification,
+                        FakeVerifyEntityActions.Verification(
+                            identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                            capabilities = listOf(
+                                OnOff(current = true),
+                            ),
+                            receivedAt = instant,
+                        ),
+                    )
             }
         }
     }
 
     test(name = "Receiving state for an unknown device should not register its state") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(
                     topic = "zigbee2mqtt/light.kitchen",
                     payload = """{"brightness": 127}""",
@@ -796,6 +916,9 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .isEmpty()
 
                 client.receive(light())
 
@@ -823,11 +946,15 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
     test(name = "Receiving state for an unsupported device should not discover the entity") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(entity())
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(
                     light(supported = false),
                 )
@@ -844,6 +971,9 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .isEmpty()
             }
         }
     }
@@ -952,6 +1082,7 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
     test(name = "Receiving state for an entity of a mismatched type should not discover the entity") {
         runTest {
+            val verifier = FakeVerifyEntityActions()
             val query = FakeEntityQuery().apply {
                 register(
                     System(
@@ -962,7 +1093,10 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                 )
             }
 
-            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+            withZigbeeIntegrationAdapter(
+                query = query,
+                verifyEntityActions = verifier,
+            ) { client, _ ->
                 client.receive(light())
 
                 client.receive(
@@ -977,6 +1111,9 @@ val ZigbeeIntegrationAdapterTest by testSuite(
 
                 runCurrent()
                 expectNoEvents()
+
+                expectThat(verifier.verifications)
+                    .isEmpty()
             }
         }
     }
@@ -1244,6 +1381,58 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                             )
                     }
 
+                expectNoEvents()
+            }
+        }
+    }
+
+    test(name = "Failing to request device state should not stop message processing") {
+        runTest {
+            val query = FakeEntityQuery().apply {
+                register(entity())
+            }
+
+            withZigbeeIntegrationAdapter(query = query) { client, _ ->
+                client.onPublish = { _, _ ->
+                    throw PublishException("Failed to request device state.")
+                }
+
+                client.receive(light())
+
+                runCurrent()
+
+                expectThat(client.published)
+                    .isEmpty()
+
+                expectNoEvents()
+
+                client.onPublish = { _, _ -> }
+
+                client.receive(
+                    topic = "zigbee2mqtt/light.kitchen",
+                    payload = """
+                        {
+                            "state": "ON",
+                            "brightness": 127
+                        }
+                    """.trimIndent(),
+                )
+
+                expectThat(awaitItem())
+                    .isEqualTo(
+                        EntityDiscovered(
+                            identifier = EntityIdentifier("zigbee.0x943469fffeb3c843"),
+                            state = Light.State.Known(
+                                onOff = required(OnOff(current = true)),
+                                brightness = optional(
+                                    Brightness(current = 50.percent),
+                                ),
+                            ),
+                            occurredAt = instant,
+                        ),
+                    )
+
+                runCurrent()
                 expectNoEvents()
             }
         }
