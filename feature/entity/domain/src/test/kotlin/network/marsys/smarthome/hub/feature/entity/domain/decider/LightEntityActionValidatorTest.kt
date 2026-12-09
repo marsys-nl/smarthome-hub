@@ -135,7 +135,7 @@ val LightEntityActionValidatorTest by testSuite(
             .isA<EntityActionDecision.Reason.Unsupported>()
     }
 
-    test(name = "Toggling a light entity should return an accepted decision when state is unknown") {
+    test(name = "Toggling a light entity should return a rejected decision when state is unknown") {
         val action = OnOff.Toggle.On(
             entity = EntityIdentifier("light.living-room"),
         )
@@ -147,10 +147,12 @@ val LightEntityActionValidatorTest by testSuite(
         )
 
         expectThat(EntityActionValidator.validate(entity, action))
-            .isA<EntityActionValidation.Accepted>()
+            .isA<EntityActionValidation.Rejected>()
+            .get(EntityActionValidation.Rejected::reason)
+            .isA<EntityActionDecision.Reason.UnknownState>()
     }
 
-    test(name = "Setting the brightness of a light entity should return an accepted decision when state is unknown") {
+    test(name = "Setting the brightness of a light entity should return a rejected decision when state is unknown") {
         val action = Brightness.SetBrightness(
             entity = EntityIdentifier("light.living-room"),
             brightness = 25.percent,
@@ -163,7 +165,9 @@ val LightEntityActionValidatorTest by testSuite(
         )
 
         expectThat(EntityActionValidator.validate(entity, action))
-            .isA<EntityActionValidation.Accepted>()
+            .isA<EntityActionValidation.Rejected>()
+            .get(EntityActionValidation.Rejected::reason)
+            .isA<EntityActionDecision.Reason.UnknownState>()
     }
 
     test(name = "Setting the target temperature of a light entity should return an rejected decision when state is unknown") {

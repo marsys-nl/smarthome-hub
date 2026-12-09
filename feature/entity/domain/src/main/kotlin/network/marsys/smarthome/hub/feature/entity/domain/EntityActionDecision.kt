@@ -21,6 +21,8 @@ sealed interface EntityActionDecision {
         data object DuplicateAction : Reason
         data object DuplicateState : Reason
         data object MismatchedEntity : Reason
+        data object ReadOnly : Reason
+        data object UnknownState : Reason
         data object Unsupported : Reason
     }
 }

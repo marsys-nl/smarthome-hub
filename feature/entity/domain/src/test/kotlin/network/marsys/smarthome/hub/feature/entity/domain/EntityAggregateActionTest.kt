@@ -38,6 +38,13 @@ val EntityAggregateActionTest by testSuite(
                 type = Light,
                 naming = Light.naming(),
             ),
+            EntityDiscovered(
+                identifier = identifier,
+                state = Light.State.Known(
+                    onOff = required(OnOff(current = false)),
+                    brightness = optional(null),
+                ),
+            ),
         )
 
         val aggregate = EntityAggregate(history = history)
@@ -236,6 +243,13 @@ val EntityAggregateActionTest by testSuite(
                 identifier = identifier,
                 type = Light,
                 naming = Light.naming(),
+            ),
+            EntityDiscovered(
+                identifier = identifier,
+                state = Light.State.Known(
+                    onOff = required(OnOff(current = true)),
+                    brightness = optional(Brightness(current = 76.percent)),
+                ),
             ),
         )
 

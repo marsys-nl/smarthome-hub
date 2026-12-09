@@ -12,6 +12,8 @@ import network.marsys.smarthome.domain.capability.OnOff
 import network.marsys.smarthome.domain.capability.TargetTemperature
 import network.marsys.smarthome.domain.capability.ThermostatMode
 import network.marsys.smarthome.domain.capability.ThermostatMode.Mode
+import network.marsys.smarthome.domain.capability.ThermostatStatus
+import network.marsys.smarthome.domain.capability.ThermostatStatus.Status
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Thermostat
 import network.marsys.smarthome.domain.entity.Thermostat.TemperatureType
@@ -67,6 +69,7 @@ val ThermostatReducerTest by testSuite(
                     state = Thermostat.State.Known(
                         onOff = required(OnOff(current = true)),
                         mode = required(ThermostatMode(current = Mode.Auto)),
+                        status = required(ThermostatStatus(current = Status.Idle)),
                         temperatures = Thermostat.Temperatures(
                             target = required(TargetTemperature(current = 21.5.celsius)),
                             current = required(
@@ -93,6 +96,7 @@ val ThermostatReducerTest by testSuite(
                     state = Thermostat.State.Known(
                         onOff = required(OnOff(current = true)),
                         mode = required(ThermostatMode(current = Mode.Auto)),
+                        status = required(ThermostatStatus(current = Status.Idle)),
                         temperatures = Thermostat.Temperatures(
                             target = required(TargetTemperature(current = 21.5.celsius)),
                             current = required(

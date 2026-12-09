@@ -120,7 +120,7 @@ internal class EntityEventProcessor(
                 )
 
             return when {
-                capability.current == event.capability.current ->
+                capability.value.current == event.capability.current ->
                     ProcessEntityEvent.Result.Ignored
 
                 else ->

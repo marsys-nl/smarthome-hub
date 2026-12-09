@@ -60,7 +60,7 @@ val ShutterReducerTest by testSuite(
                 EntityDiscovered(
                     identifier = identifier,
                     state = Shutter.State.Known(
-                        control = Cover.Control.WithoutPosition(
+                        control = Cover.Control(
                             opened = required(Opened(current = false)),
                         ),
                     ),
@@ -81,7 +81,7 @@ val ShutterReducerTest by testSuite(
                 EntityDiscovered(
                     identifier = identifier,
                     state = Shutter.State.Known(
-                        control = Cover.Control.WithoutPosition(
+                        control = Cover.Control(
                             opened = required(Opened(current = false)),
                         ),
                     ),

@@ -6,12 +6,15 @@ import dev.nmarsman.expect.api.expectThrows
 import dev.nmarsman.expect.assertions.hasMessage
 import dev.nmarsman.expect.assertions.isA
 import network.marsys.smarthome.domain.TranslationKey
+import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.Opened
+import network.marsys.smarthome.domain.capability.Position
 import network.marsys.smarthome.domain.entity.Cover
 import network.marsys.smarthome.domain.entity.Curtain
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.naming
+import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityBecameUnavailable
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
@@ -60,7 +63,7 @@ val CurtainReducerTest by testSuite(
                 EntityDiscovered(
                     identifier = identifier,
                     state = Curtain.State.Known(
-                        control = Cover.Control.WithoutPosition(
+                        control = Cover.Control(
                             opened = required(Opened(current = false)),
                         ),
                     ),
@@ -81,7 +84,7 @@ val CurtainReducerTest by testSuite(
                 EntityDiscovered(
                     identifier = identifier,
                     state = Curtain.State.Known(
-                        control = Cover.Control.WithoutPosition(
+                        control = Cover.Control(
                             opened = required(Opened(current = false)),
                         ),
                     ),

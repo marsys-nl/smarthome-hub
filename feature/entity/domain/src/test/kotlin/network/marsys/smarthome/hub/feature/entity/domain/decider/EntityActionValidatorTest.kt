@@ -77,16 +77,21 @@ val EntityActionValidatorTest by testSuite(
             brightness = optional(brightness?.let { Brightness(current = it) }),
         )
 
-        test(name = "An action for an unknown state should be accepted") {
-            val action = OnOff.Toggle.On(entity = identifier)
+        test(name = "An action on an unknown state should be rejected") {
+            val action = Brightness.SetBrightness(
+                entity = EntityIdentifier("light.test"),
+                brightness = 75.percent,
+            )
 
             expectThat(
-                subject = EntityActionValidator.validate(
+                EntityActionValidator.validate(
                     state = Light.State.Unknown,
                     action = action,
                 ),
             ).isEqualTo(
-                expected = EntityActionValidation.Accepted,
+                EntityActionValidation.Rejected(
+                    reason = EntityActionDecision.Reason.UnknownState,
+                ),
             )
         }
 
@@ -152,6 +157,87 @@ val EntityActionValidatorTest by testSuite(
                     reason = EntityActionDecision.Reason.DuplicateState,
                 ),
             )
+        }
+
+        test(name = "An action on a read-only capability should be rejected") {
+            val state = Light.State.Known(
+                onOff = required(OnOff(current = true)),
+                brightness = optional(
+                    Brightness(
+                        current = 50.percent,
+                        control = Capability.Control.ReadOnly,
+                    ),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = EntityIdentifier("light.test"),
+                brightness = 75.percent,
+            )
+
+            expectThat(
+                EntityActionValidator.validate(
+                    state = state,
+                    action = action,
+                ),
+            ).isEqualTo(
+                EntityActionValidation.Rejected(
+                    reason = EntityActionDecision.Reason.ReadOnly,
+                ),
+            )
+        }
+
+        test(name = "An action on a read-only capability should be rejected even when the value matches") {
+            val state = Light.State.Known(
+                onOff = required(OnOff(current = true)),
+                brightness = optional(
+                    Brightness(
+                        current = 50.percent,
+                        control = Capability.Control.ReadOnly,
+                    ),
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = EntityIdentifier("light.test"),
+                brightness = 50.percent,
+            )
+
+            expectThat(
+                EntityActionValidator.validate(
+                    state = state,
+                    action = action,
+                ),
+            ).isEqualTo(
+                EntityActionValidation.Rejected(
+                    reason = EntityActionDecision.Reason.ReadOnly,
+                ),
+            )
+        }
+
+        test(name = "An action on a controllable computed capability should be accepted") {
+            val state = Light.State.Known(
+                onOff = required(OnOff(current = true)),
+                brightness = optional(
+                    value = Brightness(
+                        current = 50.percent,
+                        control = Capability.Control.Controllable,
+                    ),
+                    origin = Capability.Origin.Computed,
+                ),
+            )
+
+            val action = Brightness.SetBrightness(
+                entity = EntityIdentifier("light.test"),
+                brightness = 75.percent,
+            )
+
+            expectThat(
+                EntityActionValidator.validate(
+                    state = state,
+                    action = action,
+                ),
+            ).isEqualTo(EntityActionValidation.Accepted)
         }
     }
 
