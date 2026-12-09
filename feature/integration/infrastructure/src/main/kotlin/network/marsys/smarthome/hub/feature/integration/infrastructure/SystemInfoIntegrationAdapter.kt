@@ -100,7 +100,7 @@ class SystemInfoIntegrationAdapter(
         }
     }
 
-    private suspend fun systemState(): System.State {
+    private suspend fun systemState(): System.State.Known {
         val applicationUptimeInSeconds = (java.lang.System.currentTimeMillis() - applicationStartedAt).seconds
         val operatingSystemUptimeInSeconds = systemInfo.operatingSystem.systemUptime.seconds
 

@@ -15,6 +15,7 @@ import dev.nmarsman.expect.assertions.last
 import dev.nmarsman.expect.assertions.single
 import network.marsys.smarthome.domain.TranslationKey
 import network.marsys.smarthome.domain.capability.Brightness
+import network.marsys.smarthome.domain.capability.Capability
 import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
 import network.marsys.smarthome.domain.capability.MeasureLoad
@@ -263,7 +264,7 @@ val EntityEventProcessorTest by testSuite(
                 .containsExactly(provisioned, discovered, becameUnavailable)
         }
 
-        test("Processing a capability changed event is accepted if the entity has a known state and the state is actually different.") {
+        test("Processing a capability updated event is accepted if the entity has a known state and the state is actually different.") {
             val store = FakeEventStore(
                 initial = listOf(provisioned, discovered),
             )
@@ -284,7 +285,7 @@ val EntityEventProcessorTest by testSuite(
                 .containsExactly(provisioned, discovered, capabilityUpdated)
         }
 
-        test("Processing a capability changed event is ignored if the entity has a known state and the state is the same.") {
+        test("Processing a capability updated event is ignored if the entity has a known state and the state is the same.") {
             val store = FakeEventStore(
                 initial = listOf(provisioned, discovered),
             )
@@ -309,7 +310,7 @@ val EntityEventProcessorTest by testSuite(
                 .containsExactly(provisioned, discovered)
         }
 
-        test("Processing a capability changed event is rejected if the entity has a known state and the state was unsupported") {
+        test("Processing a capability updated event is rejected if the entity has a known state and the state was unsupported") {
             val capabilityUpdated = CapabilityUpdated(
                 identifier = identifier,
                 capability = Brightness(current = 50.percent),
@@ -337,7 +338,7 @@ val EntityEventProcessorTest by testSuite(
                 .containsExactly(provisioned, discovered)
         }
 
-        test("Processing a capability changed event is rejected if the entity has a known state but an unknown capability passed") {
+        test("Processing a capability updated event is rejected if the entity has a known state but an unknown capability passed") {
             val capabilityUpdated = CapabilityUpdated(
                 identifier = identifier,
                 capability = MeasureLoad(current = 50.percent),
@@ -365,7 +366,7 @@ val EntityEventProcessorTest by testSuite(
                 .containsExactly(provisioned, discovered)
         }
 
-        test("Processing a capability changed event is rejected if the entity has an unknown state.") {
+        test("Processing a capability updated event is rejected if the entity has an unknown state.") {
             val store = FakeEventStore(
                 initial = listOf(provisioned),
             )
@@ -407,6 +408,329 @@ val EntityEventProcessorTest by testSuite(
 
             expectThat(store.load(entity = identifier))
                 .containsExactly(discovered, provisioned)
+        }
+    }
+
+    testSuite(
+        name = "Processing entity rediscovery events",
+    ) {
+        test(name = "Rediscovering an entity with an identical state should be ignored") {
+            val store = FakeEventStore(
+                initial = listOf(provisioned, discovered),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+                finisher = { _ -> },
+            )
+
+            val rediscovered = discovered.copy(
+                occurredAt = discovered.occurredAt + 1.seconds,
+            )
+
+            expectThat(processor.invoke(event = rediscovered))
+                .isEqualTo(ProcessEntityEvent.Result.Ignored)
+
+            expectThat(store.load(entity = identifier))
+                .containsExactly(provisioned, discovered)
+
+            expectThat(publisher.updates)
+                .isEmpty()
+        }
+
+        test(name = "Rediscovering an entity with changed capability origin should be accepted") {
+            val store = FakeEventStore(
+                initial = listOf(provisioned, discovered),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+                finisher = { _ -> },
+            )
+
+            val rediscovered = discovered.copy(
+                state = Light.State.Known(
+                    onOff = required(
+                        value = OnOff(current = true),
+                        origin = Capability.Origin.Computed,
+                    ),
+                    brightness = optional(null),
+                ),
+                occurredAt = discovered.occurredAt + 1.seconds,
+            )
+
+            expectThat(processor.invoke(event = rediscovered))
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier))
+                .containsExactly(provisioned, discovered, rediscovered)
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::first)
+                .isEqualTo(rediscovered)
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::second)
+                .get(Entity::state)
+                .isEqualTo(rediscovered.state)
+        }
+
+        test(name = "Rediscovering an entity with changed capability control should be accepted") {
+            val store = FakeEventStore(
+                initial = listOf(provisioned, discovered),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+                finisher = { _ -> },
+            )
+
+            val rediscovered = discovered.copy(
+                state = Light.State.Known(
+                    onOff = required(
+                        OnOff(
+                            current = true,
+                            control = Capability.Control.ReadOnly,
+                        ),
+                    ),
+                    brightness = optional(null),
+                ),
+                occurredAt = discovered.occurredAt + 1.seconds,
+            )
+
+            expectThat(processor.invoke(event = rediscovered))
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier))
+                .containsExactly(provisioned, discovered, rediscovered)
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::first)
+                .isEqualTo(rediscovered)
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::second)
+                .get(Entity::state)
+                .isEqualTo(rediscovered.state)
+        }
+
+        test(name = "Rediscovering an entity with an additional capability should be accepted") {
+            val store = FakeEventStore(
+                initial = listOf(provisioned, discovered),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+                finisher = { _ -> },
+            )
+
+            val rediscovered = discovered.copy(
+                state = Light.State.Known(
+                    onOff = required(OnOff(current = true)),
+                    brightness = optional(
+                        Brightness(current = 50.percent),
+                    ),
+                ),
+                occurredAt = discovered.occurredAt + 1.seconds,
+            )
+
+            expectThat(processor.invoke(event = rediscovered))
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier))
+                .containsExactly(provisioned, discovered, rediscovered)
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::second)
+                .get(Entity::state)
+                .isEqualTo(rediscovered.state)
+        }
+
+        test(name = "Rediscovering an entity without a previously available capability should be accepted") {
+            val initialDiscovery = discovered.copy(
+                state = Light.State.Known(
+                    onOff = required(OnOff(current = true)),
+                    brightness = optional(
+                        Brightness(current = 50.percent),
+                    ),
+                ),
+            )
+
+            val rediscovered = discovered.copy(
+                occurredAt = initialDiscovery.occurredAt + 1.seconds,
+            )
+
+            val store = FakeEventStore(
+                initial = listOf(provisioned, initialDiscovery),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+                finisher = { _ -> },
+            )
+
+            expectThat(processor.invoke(event = rediscovered))
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier))
+                .containsExactly(
+                    provisioned,
+                    initialDiscovery,
+                    rediscovered,
+                )
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::second)
+                .get(Entity::state)
+                .isEqualTo(rediscovered.state)
+        }
+
+        test(name = "Updating a capability removed during rediscovery should be rejected") {
+            val initialDiscovery = discovered.copy(
+                state = Light.State.Known(
+                    onOff = required(OnOff(current = true)),
+                    brightness = optional(
+                        Brightness(current = 50.percent),
+                    ),
+                ),
+            )
+
+            val rediscovered = discovered.copy(
+                occurredAt = initialDiscovery.occurredAt + 1.seconds,
+            )
+
+            val history = listOf(
+                provisioned,
+                initialDiscovery,
+                rediscovered,
+            )
+
+            val store = FakeEventStore(initial = history)
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+                finisher = { _ -> },
+            )
+
+            val event = CapabilityUpdated(
+                identifier = identifier,
+                capability = Brightness(current = 75.percent),
+                occurredAt = rediscovered.occurredAt + 1.seconds,
+            )
+
+            expectThat(processor.invoke(event = event))
+                .isEqualTo(
+                    ProcessEntityEvent.Result.Rejected(
+                        reason = ProcessEntityEvent.Result.Rejected.Reason.CapabilityNotPresent,
+                    ),
+                )
+
+            expectThat(store.load(entity = identifier))
+                .containsExactly(history)
+
+            expectThat(publisher.updates)
+                .isEmpty()
+        }
+
+        test(name = "Updating a read-only capability after rediscovery should preserve its metadata") {
+            val rediscovered = discovered.copy(
+                state = Light.State.Known(
+                    onOff = required(
+                        value = OnOff(
+                            current = true,
+                            control = Capability.Control.ReadOnly,
+                        ),
+                        origin = Capability.Origin.Computed,
+                    ),
+                    brightness = optional(null),
+                ),
+                occurredAt = discovered.occurredAt + 1.seconds,
+            )
+
+            val store = FakeEventStore(
+                initial = listOf(
+                    provisioned,
+                    discovered,
+                    rediscovered,
+                ),
+            )
+
+            val publisher = RecordingEntityUpdatePublisher()
+
+            val processor = EntityEventProcessor(
+                store = store,
+                publisher = publisher,
+                synchronization = EntitySynchronization(),
+                finisher = { _ -> },
+            )
+
+            val event = CapabilityUpdated(
+                identifier = identifier,
+                capability = OnOff(current = false),
+                occurredAt = rediscovered.occurredAt + 1.seconds,
+            )
+
+            val expected = Light.State.Known(
+                onOff = required(
+                    value = OnOff(
+                        current = false,
+                        control = Capability.Control.ReadOnly,
+                    ),
+                    origin = Capability.Origin.Computed,
+                ),
+                brightness = optional(null),
+            )
+
+            expectThat(processor.invoke(event = event))
+                .isEqualTo(ProcessEntityEvent.Result.Accepted)
+
+            expectThat(store.load(entity = identifier))
+                .containsExactly(
+                    provisioned,
+                    discovered,
+                    rediscovered,
+                    event,
+                )
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::first)
+                .isEqualTo(event)
+
+            expectThat(publisher.updates)
+                .single()
+                .get(Pair<Event, Entity>::second)
+                .get(Entity::state)
+                .isEqualTo(expected)
         }
     }
 
@@ -925,7 +1249,7 @@ val EntityEventProcessorTest by testSuite(
                 .isA<ProcessEntityEvent.Result.Ignored>()
         }
 
-        test(name = "Processing an action completed event gets ignored when the completed is late.") {
+        test(name = "Processing a late action failed event should be ignored.") {
             val instant = Clock.System.now()
             val action = Brightness.SetBrightness(
                 entity = identifier,
@@ -1308,7 +1632,7 @@ val EntityEventProcessorTest by testSuite(
                 occurredAt = observedAt,
             ),
 
-            listOf(provisioned, accepted) to EntityDiscovered(
+            history to EntityDiscovered(
                 identifier = identifier,
                 state = matchingState,
                 occurredAt = observedAt,

@@ -95,7 +95,9 @@ internal class EntityEventProcessor(
                     processEntityBecameUnavailable()
 
                 is EntityDiscovered ->
-                    processEntityDiscovered()
+                    context(with = event) {
+                        processEntityDiscovered()
+                    }
 
                 is EntityProvisioned ->
                     context(with = event) {
@@ -108,26 +110,28 @@ internal class EntityEventProcessor(
     }
 
     context(aggregate: EntityAggregate, event: CapabilityUpdated)
-    private fun processCapabilityUpdated(): ProcessEntityEvent.Result = when (aggregate.entity.state) {
-        is Entity.State.Unknown -> ProcessEntityEvent.Result.Rejected(
-            reason = ProcessEntityEvent.Result.Rejected.Reason.NotDiscovered,
-        )
-
-        is Entity.State.Known -> {
-            val capability = aggregate.entity.state.get(event.capability.type with event.capability.context)
-                ?: return ProcessEntityEvent.Result.Rejected(
-                    reason = ProcessEntityEvent.Result.Rejected.Reason.CapabilityNotPresent,
+    private fun processCapabilityUpdated(): ProcessEntityEvent.Result =
+        when (aggregate.entity.state) {
+            is Entity.State.Unknown ->
+                ProcessEntityEvent.Result.Rejected(
+                    reason = ProcessEntityEvent.Result.Rejected.Reason.NotDiscovered,
                 )
 
-            return when {
-                capability.value.current == event.capability.current ->
-                    ProcessEntityEvent.Result.Ignored
+            is Entity.State.Known -> {
+                val capability = aggregate.entity.state.get(event.capability.type with event.capability.context)
+                    ?: return ProcessEntityEvent.Result.Rejected(
+                        reason = ProcessEntityEvent.Result.Rejected.Reason.CapabilityNotPresent,
+                    )
 
-                else ->
-                    ProcessEntityEvent.Result.Accepted
+                return when {
+                    capability.value.matches(other = event.capability) ->
+                        ProcessEntityEvent.Result.Ignored
+
+                    else ->
+                        ProcessEntityEvent.Result.Accepted
+                }
             }
         }
-    }
 
     context(aggregate: EntityAggregate, event: EntityActionFinished)
     private fun processEntityActionEvent(): ProcessEntityEvent.Result = when {
@@ -139,9 +143,13 @@ internal class EntityEventProcessor(
         else -> ProcessEntityEvent.Result.Ignored
     }
 
-    context(_: EntityAggregate)
+    context(aggregate: EntityAggregate, event: EntityDiscovered)
     private fun processEntityDiscovered(): ProcessEntityEvent.Result =
-        ProcessEntityEvent.Result.Accepted
+        if (aggregate.entity.state == event.state) {
+            ProcessEntityEvent.Result.Ignored
+        } else {
+            ProcessEntityEvent.Result.Accepted
+        }
 
     context(aggregate: EntityAggregate)
     private fun processEntityBecameUnavailable(): ProcessEntityEvent.Result = when (aggregate.entity.state) {
