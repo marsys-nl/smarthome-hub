@@ -1,6 +1,7 @@
 package network.marsys.smarthome.hub.feature.entity.domain.decider
 
 import network.marsys.smarthome.domain.capability.Capability
+import network.marsys.smarthome.domain.capability.current
 import network.marsys.smarthome.domain.capability.with
 import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.Light
@@ -34,15 +35,23 @@ internal sealed interface EntityActionValidator<E : Entity> {
             action: Capability.Action.SetValue<T, S>,
         ): EntityActionValidation {
             if (state is Entity.State.Unknown) {
-                return EntityActionValidation.Accepted
+                return EntityActionValidation.Rejected(
+                    reason = EntityActionDecision.Reason.UnknownState,
+                )
             }
 
-            val current = state.get(action.type with action.context)
+            val capability = state.get(action.type with action.context)
                 ?: return EntityActionValidation.Rejected(
                     reason = EntityActionDecision.Reason.Unsupported,
                 )
 
-            return if (current.matches(other = action.value)) {
+            if (capability.control == Capability.Control.ReadOnly) {
+                return EntityActionValidation.Rejected(
+                    reason = EntityActionDecision.Reason.ReadOnly,
+                )
+            }
+
+            return if (capability.value.matches(other = action.value)) {
                 EntityActionValidation.Rejected(
                     reason = EntityActionDecision.Reason.DuplicateState,
                 )

@@ -6,7 +6,9 @@ import dev.nmarsman.expect.api.expectThrows
 import dev.nmarsman.expect.assertions.hasMessage
 import dev.nmarsman.expect.assertions.isA
 import network.marsys.smarthome.domain.TranslationKey
+import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
+import network.marsys.smarthome.domain.capability.Opened
 import network.marsys.smarthome.domain.capability.Position
 import network.marsys.smarthome.domain.entity.Blind
 import network.marsys.smarthome.domain.entity.Cover
@@ -61,8 +63,9 @@ val BlindReducerTest by testSuite(
                 EntityDiscovered(
                     identifier = identifier,
                     state = Blind.State.Known(
-                        control = Cover.Control.WithPosition(
-                            position = required(Position(current = 50.percent)),
+                        control = Cover.Control(
+                            opened = required(Opened(current = true)),
+                            position = optional(Position(current = 50.percent)),
                         ),
                     ),
                 ),
@@ -82,8 +85,9 @@ val BlindReducerTest by testSuite(
                 EntityDiscovered(
                     identifier = identifier,
                     state = Blind.State.Known(
-                        control = Cover.Control.WithPosition(
-                            position = required(Position(current = 50.percent)),
+                        control = Cover.Control(
+                            opened = required(Opened(current = true)),
+                            position = optional(Position(current = 50.percent)),
                         ),
                     ),
                 ),

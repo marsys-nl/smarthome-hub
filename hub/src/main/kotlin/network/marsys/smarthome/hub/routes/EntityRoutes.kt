@@ -6,6 +6,8 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import network.marsys.smarthome.api.mappers.EntityCollectionApiMapper
 import network.marsys.smarthome.api.mappers.entity.action.EntityActionDomainMapper
 import network.marsys.smarthome.api.models.entity.action.EntityActionRequest
@@ -31,6 +33,7 @@ fun Route.entityRoutes() {
             val request = call.receive<EntityActionRequest>()
             val action = EntityActionDomainMapper.invoke(source = request)
 
+            @Suppress("ktlint:standard:trailing-comma-on-declaration-site")
             when (val result = executeEntityAction.invoke(action = action)) {
                 ExecuteEntityAction.Result.Accepted ->
                     call.respond(HttpStatusCode.Accepted)
@@ -40,20 +43,21 @@ fun Route.entityRoutes() {
 
                 is ExecuteEntityAction.Result.Rejected ->
                     when (result.reason) {
-                        is Reason.DuplicateAction ->
+                        is Reason.DuplicateAction,
+                        is Reason.DuplicateState,
+                        is Reason.UnknownState ->
                             call.respond(HttpStatusCode.Conflict)
-
-                        is Reason.DuplicateState ->
-                            call.respond(HttpStatusCode.NotAcceptable)
 
                         is Reason.MismatchedEntity ->
                             call.respond(HttpStatusCode.NotFound)
 
+                        is Reason.ReadOnly,
                         is Reason.Unsupported ->
                             call.respond(HttpStatusCode.UnprocessableEntity)
                     }
             }
         } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
             call.respond(HttpStatusCode.BadRequest)
         }
     }

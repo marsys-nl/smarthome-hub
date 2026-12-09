@@ -1,6 +1,6 @@
 [versions]
 smarthome-api = "2026.12-SNAPSHOT"
-smarthome-domain = "2026.12-SNAPSHOT"
+smarthome-domain = "2026.12"
 smarthome-hub = "2026.12-SNAPSHOT"
 
 buildconfig = "6.1.2"

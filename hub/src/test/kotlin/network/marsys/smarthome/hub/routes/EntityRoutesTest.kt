@@ -684,7 +684,7 @@ val EntityRoutesTest by testSuite(
             }
         }
 
-        test(name = "When an entity action is obsolete (state already reached) the request returns http status not acceptable") {
+        test(name = "When an entity action is obsolete (state already reached) the request returns http status conflict") {
             testApplication {
                 initializeDependencyInjection(
                     executeEntityAction = {
@@ -727,7 +727,101 @@ val EntityRoutesTest by testSuite(
 
                 expectThat(response)
                     .get(HttpResponse::status)
-                    .isEqualTo(HttpStatusCode.NotAcceptable)
+                    .isEqualTo(HttpStatusCode.Conflict)
+            }
+        }
+
+        test(name = "When an entity action is not accepted due to unknown state the request returns http status conflict") {
+            testApplication {
+                initializeDependencyInjection(
+                    executeEntityAction = {
+                        ExecuteEntityAction.Result.Rejected(
+                            reason = EntityActionDecision.Reason.UnknownState,
+                        )
+                    },
+                )
+
+                application {
+                    initializeSerialization(builder = builder)
+                }
+
+                routing {
+                    entityRoutes()
+                }
+
+                val client = createClient {
+                    install(ContentNegotiation) {
+                        json(
+                            Json {
+                                serializersModule = SerializersModule {
+                                    include(apiModuleSerializersModule)
+                                }
+                            },
+                        )
+                    }
+                }
+
+                val response = client.post("/api/entities/actions") {
+                    contentType(ContentType.Application.Json)
+                    setBody<EntityActionRequest?>(
+                        body = EntityActionApiMapper.invoke(
+                            source = OnOff.Toggle.On(
+                                entity = EntityIdentifier("light.test"),
+                            ),
+                        ),
+                    )
+                }
+
+                expectThat(response)
+                    .get(HttpResponse::status)
+                    .isEqualTo(HttpStatusCode.Conflict)
+            }
+        }
+
+        test(name = "When an entity action is rejected because entity is read only the request returns http status unprocessable entity") {
+            testApplication {
+                initializeDependencyInjection(
+                    executeEntityAction = {
+                        ExecuteEntityAction.Result.Rejected(
+                            reason = EntityActionDecision.Reason.ReadOnly,
+                        )
+                    },
+                )
+
+                application {
+                    initializeSerialization(builder = builder)
+                }
+
+                routing {
+                    entityRoutes()
+                }
+
+                val client = createClient {
+                    install(ContentNegotiation) {
+                        json(
+                            Json {
+                                serializersModule = SerializersModule {
+                                    include(apiModuleSerializersModule)
+                                }
+                            },
+                        )
+                    }
+                }
+
+                val response = client.post("/api/entities/actions") {
+                    contentType(ContentType.Application.Json)
+                    setBody<EntityActionRequest?>(
+                        body = EntityActionApiMapper.invoke(
+                            source = OnOff.Toggle.On(
+                                entity = EntityIdentifier("light.test"),
+                            ),
+                        ),
+                    )
+                }
+
+                expectThat(response)
+                    .get(HttpResponse::status)
+                    .isEqualTo(HttpStatusCode.UnprocessableEntity)
             }
         }
 

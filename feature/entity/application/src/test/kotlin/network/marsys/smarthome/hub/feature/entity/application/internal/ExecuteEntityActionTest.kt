@@ -59,7 +59,7 @@ val ExecuteEntityActionTest by testSuite(
         ),
     )
 
-    val action = OnOff.Toggle.On(entity = identifier)
+    val action = OnOff.Toggle.Off(entity = identifier)
 
     test(name = "Action is not executed when entity does not exist") {
         runTest {
@@ -102,7 +102,7 @@ val ExecuteEntityActionTest by testSuite(
             val dispatched = mutableListOf<EntityActionAccepted>()
 
             val store = FakeEventStore(
-                initial = listOf(provisioned),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = FakeEntityEventProcessor()
@@ -213,7 +213,7 @@ val ExecuteEntityActionTest by testSuite(
     test(name = "Duplicate pending action is not executed twice") {
         runTest {
             val store = FakeEventStore(
-                initial = listOf(provisioned),
+                initial = listOf(provisioned, discovered),
             )
 
             val dispatcher = FakeEntityActionDispatcher()
@@ -334,7 +334,7 @@ val ExecuteEntityActionTest by testSuite(
     test(name = "Action is marked as failed when dispatching is unclaimed") {
         runTest {
             val store = FakeEventStore(
-                initial = listOf(provisioned),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = FakeEntityEventProcessor()
@@ -378,7 +378,7 @@ val ExecuteEntityActionTest by testSuite(
     test(name = "An unclaimed action should remain accepted when its failure event is ignored") {
         runTest {
             val store = FakeEventStore(
-                initial = listOf(provisioned),
+                initial = listOf(provisioned, discovered),
             )
 
             val processed = mutableListOf<Event>()
@@ -425,7 +425,7 @@ val ExecuteEntityActionTest by testSuite(
     test(name = "Action timeout is forwarded to the event processor") {
         runTest {
             val store = FakeEventStore(
-                initial = listOf(provisioned),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = FakeEntityEventProcessor()
@@ -466,7 +466,7 @@ val ExecuteEntityActionTest by testSuite(
     test(name = "Failing to dispatch an accepted action does not prevent its registration") {
         runTest {
             val store = FakeEventStore(
-                initial = listOf(provisioned),
+                initial = listOf(provisioned, discovered),
             )
 
             val processor = FakeEntityEventProcessor()

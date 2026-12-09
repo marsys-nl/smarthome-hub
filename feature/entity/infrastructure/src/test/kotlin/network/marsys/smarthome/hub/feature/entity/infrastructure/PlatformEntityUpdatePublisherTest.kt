@@ -18,6 +18,7 @@ import network.marsys.smarthome.domain.capability.TargetTemperature
 import network.marsys.smarthome.domain.capability.ThermostatMode
 import network.marsys.smarthome.domain.capability.ThermostatMode.Mode
 import network.marsys.smarthome.domain.capability.ThermostatStatus
+import network.marsys.smarthome.domain.capability.ThermostatStatus.Status
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.System
@@ -48,6 +49,7 @@ val PlatformEntityUpdatePublisherTest by testSuite(
         state = Thermostat.State.Known(
             onOff = required(OnOff(current = true)),
             mode = required(ThermostatMode(current = Mode.Heat)),
+            status = required(ThermostatStatus(current = Status.Heating)),
             temperatures = Thermostat.Temperatures(
                 target = required(TargetTemperature(current = 25.celsius)),
                 current = required(MeasureTemperature(current = 20.celsius) with TemperatureType.Current),

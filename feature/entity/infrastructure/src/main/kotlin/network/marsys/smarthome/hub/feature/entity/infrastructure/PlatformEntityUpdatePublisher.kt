@@ -29,7 +29,7 @@ class PlatformEntityUpdatePublisher(
         publisher.publish(
             event = PlatformEvent.CapabilityUpdated(
                 identifier = entity.identifier,
-                capability = capability,
+                capability = capability.value,
                 occurredAt = event.occurredAt,
             ),
         )
