@@ -7,6 +7,6 @@ import kotlin.time.Instant
 
 data class EntityDiscovered(
     override val identifier: EntityIdentifier,
-    val state: Entity.State,
+    val state: Entity.State.Known,
     override val occurredAt: Instant = Clock.System.now(),
 ) : Event
