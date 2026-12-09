@@ -85,7 +85,7 @@ val EntityActionExecutionIntegrationTest by testSuite(
 
             val discovered = EntityDiscovered(
                 identifier = identifier,
-                state = light.state,
+                state = light.state as Light.State.Known,
                 occurredAt = now,
             )
 
