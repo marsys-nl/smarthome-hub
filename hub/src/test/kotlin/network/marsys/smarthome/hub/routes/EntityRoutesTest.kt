@@ -218,8 +218,16 @@ val EntityRoutesTest by testSuite(
                                 |            "key": "light"
                                 |        },
                                 |        "state": {
-                                |            "onOff": true,
-                                |            "brightness": 50.0
+                                |            "onOff": {
+                                |                "current": true,
+                                |                "origin": "reported",
+                                |                "control": "controllable"
+                                |            },
+                                |            "brightness": {
+                                |                "current": 50.0,
+                                |                "origin": "reported",
+                                |                "control": "controllable"
+                                |            }
                                 |        }
                                 |    }
                                 |]
@@ -268,7 +276,11 @@ val EntityRoutesTest by testSuite(
                                 |            "key": "light"
                                 |        },
                                 |        "state": {
-                                |            "onOff": true
+                                |            "onOff": {
+                                |                "current": true,
+                                |                "origin": "reported",
+                                |                "control": "controllable"
+                                |            }
                                 |        }
                                 |    }
                                 |]
@@ -335,15 +347,39 @@ val EntityRoutesTest by testSuite(
                                 |                }
                                 |            },
                                 |            "processor": {
-                                |                "load": 5.0,
-                                |                "temperature": 45.0
+                                |                "load": {
+                                |                    "current": 5.0,
+                                |                    "origin": "reported",
+                                |                    "control": "read-only"
+                                |                },
+                                |                "temperature": {
+                                |                    "current": 45.0,
+                                |                    "origin": "reported",
+                                |                    "control": "read-only"
+                                |                }
                                 |            },
                                 |            "memory": {
-                                |                "total": 8.589934592E9,
-                                |                "available": 4.294967296E9,
+                                |                "total": {
+                                |                    "current": 8.589934592E9,
+                                |                    "origin": "reported",
+                                |                    "control": "read-only"
+                                |                },
+                                |                "available": {
+                                |                    "current": 4.294967296E9,
+                                |                    "origin": "reported",
+                                |                    "control": "read-only"
+                                |                },
                                 |                "swap": {
-                                |                    "total": 2.147483648E9,
-                                |                    "available": 1.073741824E9
+                                |                    "total": {
+                                |                        "current": 2.147483648E9,
+                                |                        "origin": "reported",
+                                |                        "control": "read-only"
+                                |                    },
+                                |                    "available": {
+                                |                        "current": 1.073741824E9,
+                                |                        "origin": "reported",
+                                |                        "control": "read-only"
+                                |                    }
                                 |                }
                                 |            },
                                 |            "startedAt": {
@@ -418,14 +454,34 @@ val EntityRoutesTest by testSuite(
                                 |                }
                                 |            },
                                 |            "processor": {
-                                |                "load": 5.0
+                                |                "load": {
+                                |                    "current": 5.0,
+                                |                    "origin": "reported",
+                                |                    "control": "read-only"
+                                |                }
                                 |            },
                                 |            "memory": {
-                                |                "total": 8.589934592E9,
-                                |                "available": 4.294967296E9,
+                                |                "total": {
+                                |                    "current": 8.589934592E9,
+                                |                    "origin": "reported",
+                                |                    "control": "read-only"
+                                |                },
+                                |                "available": {
+                                |                    "current": 4.294967296E9,
+                                |                    "origin": "reported",
+                                |                    "control": "read-only"
+                                |                },
                                 |                "swap": {
-                                |                    "total": 2.147483648E9,
-                                |                    "available": 1.073741824E9
+                                |                    "total": {
+                                |                        "current": 2.147483648E9,
+                                |                        "origin": "reported",
+                                |                        "control": "read-only"
+                                |                    },
+                                |                    "available": {
+                                |                        "current": 1.073741824E9,
+                                |                        "origin": "reported",
+                                |                        "control": "read-only"
+                                |                    }
                                 |                }
                                 |            },
                                 |            "startedAt": {

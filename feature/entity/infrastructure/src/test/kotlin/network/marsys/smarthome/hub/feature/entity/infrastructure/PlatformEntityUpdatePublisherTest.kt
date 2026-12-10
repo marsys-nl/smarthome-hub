@@ -28,19 +28,33 @@ import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.platform.PlatformEvent
 import network.marsys.smarthome.domain.unit.celsius
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionAccepted
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionCompleted
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionFailed
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityActionSuperseded
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityBecameUnavailable
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
 import network.marsys.smarthome.hub.feature.platform.application.PlatformEventPublisher
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 val PlatformEntityUpdatePublisherTest by testSuite(
     name = "Platform entity update publisher tests",
 ) {
+    val state = Light.State.Known(
+        onOff = required(OnOff(current = true)),
+        brightness = optional(null),
+    )
+
     val entity = Light(
         identifier = EntityIdentifier("light"),
         naming = Light.naming(),
-        state = Light.State.Known(
-            onOff = required(OnOff(current = true)),
-            brightness = optional(null),
-        ),
+        state = state,
+    )
+
+    val unavailable = entity.copy(
+        state = Light.State.Unknown,
     )
 
     val thermostat = Thermostat(
@@ -112,20 +126,6 @@ val PlatformEntityUpdatePublisherTest by testSuite(
             .isEqualTo(event.capability.context)
     }
 
-    test(name = "Other domain events are not published") {
-        val publisher = RecordingPlatformEventPublisher()
-        val subject = PlatformEntityUpdatePublisher(publisher)
-
-        val event = EntityBecameUnavailable(
-            identifier = entity.identifier,
-        )
-
-        subject.publish(event, entity)
-
-        expectThat(publisher.events)
-            .isEmpty()
-    }
-
     test(name = "Entity with unknown state fails explicitly") {
         val publisher = RecordingPlatformEventPublisher()
         val subject = PlatformEntityUpdatePublisher(publisher)
@@ -168,5 +168,96 @@ val PlatformEntityUpdatePublisherTest by testSuite(
 
         expectThrows<IllegalStateException> { subject.publish(event, entity) }
             .isEqualTo(exception)
+    }
+
+    testSuite(
+        name = "Publishing entity updates",
+    ) {
+        val occurredAt = Instant.parse("2026-01-01T12:00:00Z")
+
+        val scenarios = listOf(
+            EntityProvisioned(
+                identifier = entity.identifier,
+                type = Light,
+                naming = entity.naming,
+                occurredAt = occurredAt,
+            ) to unavailable,
+
+            EntityDiscovered(
+                identifier = entity.identifier,
+                state = state,
+                occurredAt = occurredAt,
+            ) to entity,
+
+            EntityBecameUnavailable(
+                identifier = entity.identifier,
+                occurredAt = occurredAt,
+            ) to unavailable,
+        )
+
+        scenarios.forEach { (event, updated) ->
+            test(name = "Publishing ${event::class.simpleName} should publish an entity updated event") {
+                val publisher = RecordingPlatformEventPublisher()
+                val subject = PlatformEntityUpdatePublisher(publisher)
+
+                subject.publish(
+                    event = event,
+                    entity = updated,
+                )
+
+                expectThat(publisher.events)
+                    .single()
+                    .isEqualTo(
+                        PlatformEvent.EntityUpdated(
+                            entity = updated,
+                            occurredAt = event.occurredAt,
+                        ),
+                    )
+            }
+        }
+    }
+
+    testSuite(
+        name = "Publishing entity action events",
+    ) {
+        val accepted = EntityActionAccepted(
+            action = OnOff.Toggle.Off(
+                entity = entity.identifier,
+            ),
+            occurredAt = Instant.parse("2026-01-01T12:00:00Z"),
+        )
+
+        val finishedAt = accepted.occurredAt + 1.seconds
+
+        val events = listOf(
+            accepted,
+            EntityActionCompleted(
+                accepted = accepted,
+                occurredAt = finishedAt,
+            ),
+            EntityActionFailed(
+                accepted = accepted,
+                occurredAt = finishedAt,
+            ),
+            EntityActionSuperseded(
+                accepted = accepted,
+                occurredAt = finishedAt,
+            ),
+        )
+
+        events.forEach { event ->
+            test(name = "Publishing ${event::class.simpleName} should not publish a platform event") {
+                val publisher = RecordingPlatformEventPublisher()
+                val subject = PlatformEntityUpdatePublisher(publisher)
+
+                subject.publish(
+                    event = event,
+                    entity = entity,
+                )
+
+                expectThat(publisher.events)
+                    .isEmpty()
+            }
+        }
     }
 }
