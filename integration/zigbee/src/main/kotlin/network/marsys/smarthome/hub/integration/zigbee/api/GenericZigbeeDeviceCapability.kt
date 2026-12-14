@@ -31,6 +31,23 @@ internal sealed interface GenericZigbeeDeviceCapability : AddressableZigbeeDevic
     }
 
     @Serializable
+    data class Enum(
+        @SerialName("access")
+        override val access: ZigbeeCapabilityAccess,
+        @SerialName("name")
+        override val name: String,
+        @SerialName("label")
+        override val label: String? = null,
+        @SerialName("property")
+        override val property: String,
+        @SerialName("values")
+        val values: List<String>,
+    ) : GenericZigbeeDeviceCapability {
+        override val type: String
+            get() = "enum"
+    }
+
+    @Serializable
     data class Numeric(
         @SerialName("access")
         override val access: ZigbeeCapabilityAccess,

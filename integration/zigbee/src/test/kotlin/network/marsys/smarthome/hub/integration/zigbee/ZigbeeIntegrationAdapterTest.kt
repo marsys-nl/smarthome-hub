@@ -124,7 +124,7 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                 client.receive(
                     devices = arrayOf(
                         light(),
-                        thermostat(),
+                        unrecognized(),
                     ),
                 )
 
@@ -175,7 +175,7 @@ val ZigbeeIntegrationAdapterTest by testSuite(
     test(name = "Receiving an unrecognized device should not provision an entity") {
         runTest {
             withZigbeeIntegrationAdapter { client, _ ->
-                client.receive(thermostat())
+                client.receive(unrecognized())
 
                 runCurrent()
                 expectNoEvents()
@@ -1502,6 +1502,9 @@ val ZigbeeIntegrationAdapterTest by testSuite(
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
 
+                expectThat(awaitItem())
+                    .isA<EntityProvisioned>()
+
                 runCurrent()
 
                 expectNoEvents()
@@ -1843,6 +1846,26 @@ internal fun thermostat(
                     ]
                 }
             ]
+        }
+    }
+""".trimIndent()
+
+internal fun unrecognized(
+    ieeeAddress: String = "0x0000000000000000",
+    friendlyName: String = "unsupported.device",
+    state: ZigbeeInterviewState = ZigbeeInterviewState.SUCCESSFUL,
+): String = """
+    {
+        "ieee_address": "$ieeeAddress",
+        "friendly_name": "$friendlyName",
+        "supported": true,
+        "disabled": false,
+        "interview_state": "$state",
+        "definition": {
+            "model": "UNSUPPORTED",
+            "vendor": "UNKNOWN",
+            "description": "Unsupported Zigbee device",
+            "exposes": []
         }
     }
 """.trimIndent()

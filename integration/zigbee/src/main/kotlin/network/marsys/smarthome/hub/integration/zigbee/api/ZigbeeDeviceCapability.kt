@@ -33,6 +33,9 @@ internal object ZigbeeDeviceCapabilitySerializer : JsonContentPolymorphicSeriali
             content["type"] == JsonPrimitive("binary") ->
                 GenericZigbeeDeviceCapability.Binary.serializer()
 
+            content["type"] == JsonPrimitive("enum") ->
+                GenericZigbeeDeviceCapability.Enum.serializer()
+
             content["type"] == JsonPrimitive("numeric") ->
                 GenericZigbeeDeviceCapability.Numeric.serializer()
 
