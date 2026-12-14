@@ -5,6 +5,7 @@ import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.assertions.isEqualTo
 import dev.nmarsman.expect.assertions.isNull
 import network.marsys.smarthome.domain.entity.Light
+import network.marsys.smarthome.domain.entity.Thermostat
 import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
 import network.marsys.smarthome.hub.integration.zigbee.helper.device
@@ -120,5 +121,20 @@ val ZigbeeEntityRecognizerTest by testSuite(
 
         expectThat(recognizer.recognize(device))
             .isNull()
+    }
+
+    test(name = "Recognizing a device exposing climate should return Thermostat") {
+        val device = device(
+            exposes = listOf(
+                CompositeZigbeeDeviceCapability(
+                    type = "climate",
+                    features = emptyList(),
+                ),
+            ),
+        )
+
+        expectThat(
+            ZigbeeEntityRecognizer().recognize(device = device),
+        ).isEqualTo(Thermostat)
     }
 }
