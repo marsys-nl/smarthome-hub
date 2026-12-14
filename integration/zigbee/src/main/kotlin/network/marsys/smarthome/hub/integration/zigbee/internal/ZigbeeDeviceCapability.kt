@@ -6,6 +6,16 @@ import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceCapabilit
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.capability.ZigbeeCapabilityMapper
 
+internal inline fun <reified Z : ZigbeeDeviceCapability, C : Capability<*, *>> List<ZigbeeDeviceCapability>.feature(
+    mapper: ZigbeeCapabilityMapper<Z, C>,
+    state: ZigbeeDeviceState,
+    predicate: (Z) -> Boolean,
+): C? = filterIsInstance<Z>()
+    .singleOrNull(predicate)
+    ?.let {
+        mapper.map(it, state)
+    }
+
 internal inline fun <reified C : ZigbeeDeviceCapability> CompositeZigbeeDeviceCapability.find(
     predicate: (C) -> Boolean,
 ): C? = features
@@ -16,7 +26,8 @@ internal inline fun <reified Z : ZigbeeDeviceCapability, C : Capability<*, *>> C
     mapper: ZigbeeCapabilityMapper<Z, C>,
     state: ZigbeeDeviceState,
     predicate: (Z) -> Boolean,
-): C? = find(predicate)
-    ?.let {
-        mapper.map(it, state)
-    }
+): C? = features.feature(
+    mapper = mapper,
+    state = state,
+    predicate = predicate,
+)
