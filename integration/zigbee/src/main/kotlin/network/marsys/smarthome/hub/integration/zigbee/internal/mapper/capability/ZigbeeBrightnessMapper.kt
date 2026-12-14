@@ -1,7 +1,6 @@
 package network.marsys.smarthome.hub.integration.zigbee.internal.mapper.capability
 
 import network.marsys.smarthome.domain.capability.Brightness
-import network.marsys.smarthome.domain.capability.Capability
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
@@ -21,13 +20,7 @@ internal object ZigbeeBrightnessMapper : ZigbeeCapabilityMapper<GenericZigbeeDev
 
         return Brightness(
             current = (normalized * 100.0).percent,
-            control = when {
-                capability.access.set ->
-                    Capability.Control.Controllable
-
-                else ->
-                    Capability.Control.ReadOnly
-            },
+            control = capability.access.control,
         )
     }
 }

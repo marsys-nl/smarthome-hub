@@ -1,6 +1,5 @@
 package network.marsys.smarthome.hub.integration.zigbee.internal.mapper.capability
 
-import network.marsys.smarthome.domain.capability.Capability
 import network.marsys.smarthome.domain.capability.ScheduledMode
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
@@ -24,13 +23,7 @@ internal object ZigbeeScheduledModeMapper : ZigbeeCapabilityMapper<GenericZigbee
         return current?.let {
             ScheduledMode(
                 current = it,
-                control = when {
-                    capability.access.set ->
-                        Capability.Control.Controllable
-
-                    else ->
-                        Capability.Control.ReadOnly
-                },
+                control = capability.access.control,
             )
         }
     }

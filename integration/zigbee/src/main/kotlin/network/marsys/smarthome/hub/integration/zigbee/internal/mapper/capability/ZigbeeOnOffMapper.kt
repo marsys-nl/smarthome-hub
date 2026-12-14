@@ -1,6 +1,5 @@
 package network.marsys.smarthome.hub.integration.zigbee.internal.mapper.capability
 
-import network.marsys.smarthome.domain.capability.Capability
 import network.marsys.smarthome.domain.capability.OnOff
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
@@ -16,13 +15,7 @@ internal object ZigbeeOnOffMapper : ZigbeeCapabilityMapper<GenericZigbeeDeviceCa
 
         return OnOff(
             current = current,
-            control = when {
-                capability.access.set ->
-                    Capability.Control.Controllable
-
-                else ->
-                    Capability.Control.ReadOnly
-            },
+            control = capability.access.control,
         )
     }
 }
