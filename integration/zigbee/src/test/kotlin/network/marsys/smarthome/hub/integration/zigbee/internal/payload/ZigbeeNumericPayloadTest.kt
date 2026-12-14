@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
+import network.marsys.smarthome.hub.integration.zigbee.internal.capability.payloadFor
 
 val ZigbeeNumericPayloadTest by testSuite(
     name = "Zigbee numeric payload tests",

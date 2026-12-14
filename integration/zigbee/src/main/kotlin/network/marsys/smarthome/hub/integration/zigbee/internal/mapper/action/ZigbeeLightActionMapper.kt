@@ -10,9 +10,9 @@ import network.marsys.smarthome.domain.unit.Quantity
 import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
-import network.marsys.smarthome.hub.integration.zigbee.internal.denormalize
+import network.marsys.smarthome.hub.integration.zigbee.internal.capability.denormalize
+import network.marsys.smarthome.hub.integration.zigbee.internal.capability.payloadFor
 import network.marsys.smarthome.hub.integration.zigbee.internal.find
-import network.marsys.smarthome.hub.integration.zigbee.internal.payload.payloadFor
 import kotlin.math.roundToInt
 
 internal object ZigbeeLightActionMapper : ZigbeeEntityActionMapper {
