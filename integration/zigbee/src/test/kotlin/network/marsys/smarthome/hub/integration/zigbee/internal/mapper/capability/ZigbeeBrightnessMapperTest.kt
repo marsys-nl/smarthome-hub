@@ -7,6 +7,7 @@ import dev.nmarsman.expect.assertions.isNull
 import dev.nmarsman.expect.assertions.isTrue
 import kotlinx.serialization.json.JsonPrimitive
 import network.marsys.smarthome.domain.capability.Brightness
+import network.marsys.smarthome.domain.capability.Capability.Control
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.satisfiedBy
 import network.marsys.smarthome.domain.unit.percent
@@ -133,5 +134,24 @@ val ZigbeeBrightnessMapperTest by testSuite(
                 }
             }
         }
+    }
+
+    test(name = "Mapping a non-settable brightness should return a read-only capability") {
+        val capability = capability.copy(
+            access = ZigbeeCapabilityAccess(5),
+        )
+
+        val state = mapOf(
+            "brightness" to JsonPrimitive(127.0),
+        )
+
+        expectThat(
+            ZigbeeBrightnessMapper.map(capability, state),
+        ).isEqualTo(
+            Brightness(
+                current = 50.percent,
+                control = Control.ReadOnly,
+            ),
+        )
     }
 }

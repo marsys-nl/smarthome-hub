@@ -9,6 +9,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
+import network.marsys.smarthome.hub.integration.zigbee.internal.capability.denormalize
+import network.marsys.smarthome.hub.integration.zigbee.internal.capability.normalize
+import network.marsys.smarthome.hub.integration.zigbee.internal.capability.resolve
 
 val NumericZigbeeDeviceCapabilityTest by testSuite(
     name = "Numeric zigbee device capability tests",

@@ -5,6 +5,7 @@ import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.assertions.isEqualTo
 import dev.nmarsman.expect.assertions.isNull
 import kotlinx.serialization.json.JsonPrimitive
+import network.marsys.smarthome.domain.capability.Capability.Control
 import network.marsys.smarthome.domain.capability.OnOff
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
@@ -78,5 +79,24 @@ val ZigbeeOnOffMapperTest by testSuite(
 
         expectThat(ZigbeeOnOffMapper.map(binaryCapability, state))
             .isEqualTo(OnOff(current = true))
+    }
+
+    test(name = "Mapping a non-settable on-off should return a read-only capability") {
+        val capability = capability.copy(
+            access = ZigbeeCapabilityAccess(5),
+        )
+
+        val state = mapOf(
+            "state" to JsonPrimitive("ON"),
+        )
+
+        expectThat(
+            ZigbeeOnOffMapper.map(capability, state),
+        ).isEqualTo(
+            OnOff(
+                current = true,
+                control = Control.ReadOnly,
+            ),
+        )
     }
 }
