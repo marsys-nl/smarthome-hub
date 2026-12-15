@@ -45,6 +45,7 @@ import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeEntityStat
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.ZigbeeEntityIdentifierMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.ZigbeeEntityActionMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.ZigbeeLightActionMapper
+import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.ZigbeeThermostatActionMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeLightStateMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeThermostatStateMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.stateHandlerFor
@@ -75,6 +76,7 @@ class ZigbeeIntegrationAdapter(
 
     private val actionMappers = mapOf<Entity.Type<*>, ZigbeeEntityActionMapper>(
         Light to ZigbeeLightActionMapper,
+        Thermostat to ZigbeeThermostatActionMapper,
     )
 
     private val stateHandlers = mapOf(
@@ -356,8 +358,8 @@ class ZigbeeIntegrationAdapter(
         val type = entityRecognizer.recognize(device)
             ?: return null
 
-        return actionMappers[type]
-            ?.map(device = device, action = action)
+        return actionMappers.getValue(key = type)
+            .map(device = device, action = action)
             ?.let {
                 DeviceCommand(
                     device = device,

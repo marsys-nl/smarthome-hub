@@ -31,6 +31,7 @@ import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceDefinition
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
+import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.device
 
 internal val power = GenericZigbeeDeviceCapability.Numeric(
     access = ZigbeeCapabilityAccess(5),
@@ -66,6 +67,39 @@ internal val light = CompositeZigbeeDeviceCapability(
     features = listOf(onOff, brightness),
 )
 
+internal val systemMode = GenericZigbeeDeviceCapability.Enum(
+    access = ZigbeeCapabilityAccess(7),
+    name = "system_mode",
+    property = "system_mode",
+    values = listOf("off", "auto", "heat"),
+)
+
+internal val heatingSetpoint = GenericZigbeeDeviceCapability.Numeric(
+    access = ZigbeeCapabilityAccess(7),
+    name = "occupied_heating_setpoint",
+    property = "occupied_heating_setpoint",
+    unit = "°C",
+    valueMin = 4.0,
+    valueMax = 35.0,
+    valueStep = 0.5,
+)
+
+internal val childLock = GenericZigbeeDeviceCapability.Binary(
+    access = ZigbeeCapabilityAccess(7),
+    name = "child_lock",
+    property = "child_lock",
+    valueOn = JsonPrimitive("LOCK"),
+    valueOff = JsonPrimitive("UNLOCK"),
+)
+
+internal val windowDetection = GenericZigbeeDeviceCapability.Binary(
+    access = ZigbeeCapabilityAccess(7),
+    name = "open_window",
+    property = "open_window",
+    valueOn = JsonPrimitive("ON"),
+    valueOff = JsonPrimitive("OFF"),
+)
+
 internal fun device(
     ieeeAddress: String = "0x943469fffeb3c843",
     friendlyName: String = "test-device",
@@ -96,6 +130,22 @@ internal fun lightDevice(
                 features = features,
             ),
         ),
+): ZigbeeDevice = device(
+    exposes = exposes,
+)
+
+internal fun thermostatDevice(
+    features: List<ZigbeeDeviceCapability> =
+        listOf(systemMode, heatingSetpoint),
+    additionalExposes: List<ZigbeeDeviceCapability> =
+        listOf(childLock, windowDetection),
+    exposes: List<ZigbeeDeviceCapability> =
+        listOf(
+            CompositeZigbeeDeviceCapability(
+                type = "climate",
+                features = features,
+            ),
+        ) + additionalExposes,
 ): ZigbeeDevice = device(
     exposes = exposes,
 )
