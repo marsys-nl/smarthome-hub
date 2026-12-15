@@ -13,6 +13,7 @@ import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.entity.Speaker
+import network.marsys.smarthome.domain.entity.Thermostat
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.unit.Dimension
 import network.marsys.smarthome.domain.unit.Quantity
@@ -277,30 +278,6 @@ val EntityActionValidatorTest by testSuite(
         expectThat(
             subject = EntityActionValidator.validate(
                 state = state,
-                action = action,
-            ),
-        ).isEqualTo(
-            expected = EntityActionValidation.Rejected(
-                reason = EntityActionDecision.Reason.Unsupported,
-            ),
-        )
-    }
-
-    test(name = "An action with a non-empty context should be rejected for a light with an unknown state") {
-        val entity = Light(
-            identifier = identifier,
-            naming = Light.naming(),
-            state = Light.State.Unknown,
-        )
-
-        val action = OnOff.Toggle.On(
-            entity = identifier,
-            context = Channel(1),
-        )
-
-        expectThat(
-            subject = LightEntityActionValidator.validate(
-                entity = entity,
                 action = action,
             ),
         ).isEqualTo(

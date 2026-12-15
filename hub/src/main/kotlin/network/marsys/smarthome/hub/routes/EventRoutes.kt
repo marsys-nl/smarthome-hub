@@ -1,5 +1,6 @@
 package network.marsys.smarthome.hub.routes
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.server.routing.Route
 import io.ktor.server.sse.heartbeat
 import io.ktor.server.sse.sse
@@ -13,6 +14,8 @@ import org.koin.ktor.ext.get
 import kotlin.time.Duration.Companion.seconds
 
 fun Route.eventRoutes() {
+    val logger = KotlinLogging.logger { }
+
     val platformEventStream = get<PlatformEventStream>()
 
     val json = get<Json> {
@@ -48,7 +51,9 @@ fun Route.eventRoutes() {
                         event = "platform-event",
                         data = json.encodeToString(
                             value = PlatformEventApiMapper.invoke(source = event),
-                        ),
+                        ).also {
+                            logger.debug { "Sending serialized platform event: $it" }
+                        },
                     ),
                 )
             }

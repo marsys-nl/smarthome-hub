@@ -5,6 +5,7 @@ import network.marsys.smarthome.domain.capability.current
 import network.marsys.smarthome.domain.capability.with
 import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.Light
+import network.marsys.smarthome.domain.entity.Thermostat
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionDecision
 import network.marsys.smarthome.hub.feature.entity.domain.EntityActionValidation
 
@@ -23,6 +24,9 @@ internal sealed interface EntityActionValidator<E : Entity> {
                 is Light ->
                     LightEntityActionValidator.validate(entity, action)
 
+                is Thermostat ->
+                    ThermostatEntityActionValidator.validate(entity, action)
+
                 else ->
                     EntityActionValidation.Rejected(
                         reason = EntityActionDecision.Reason.Unsupported,
@@ -33,6 +37,7 @@ internal sealed interface EntityActionValidator<E : Entity> {
         fun <T : Any, S : Capability<T, S>> validate(
             state: Entity.State,
             action: Capability.Action.SetValue<T, S>,
+            supports: (S, T) -> Boolean = { _, _ -> true },
         ): EntityActionValidation {
             if (state is Entity.State.Unknown) {
                 return EntityActionValidation.Rejected(
@@ -48,6 +53,12 @@ internal sealed interface EntityActionValidator<E : Entity> {
             if (capability.control == Capability.Control.ReadOnly) {
                 return EntityActionValidation.Rejected(
                     reason = EntityActionDecision.Reason.ReadOnly,
+                )
+            }
+
+            if (!supports.invoke(capability.value, action.value)) {
+                return EntityActionValidation.Rejected(
+                    reason = EntityActionDecision.Reason.Unsupported,
                 )
             }
 

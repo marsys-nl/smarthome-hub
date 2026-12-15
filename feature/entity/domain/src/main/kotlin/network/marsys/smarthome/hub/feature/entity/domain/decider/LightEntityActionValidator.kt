@@ -14,11 +14,6 @@ internal object LightEntityActionValidator : EntityActionValidator<Light> {
         action: Entity.Action,
     ): EntityActionValidation =
         when (action) {
-            is Capability.Action if action.context != Capability.Context.Empty ->
-                EntityActionValidation.Rejected(
-                    reason = EntityActionDecision.Reason.Unsupported,
-                )
-
             is OnOff.Toggle -> EntityActionValidator.validate(
                 state = entity.state,
                 action = action,
