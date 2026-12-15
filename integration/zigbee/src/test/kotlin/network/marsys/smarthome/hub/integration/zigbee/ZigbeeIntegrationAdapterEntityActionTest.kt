@@ -40,7 +40,7 @@ import network.marsys.smarthome.hub.integration.zigbee.helper.FakeDispatchEntity
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPublisher
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeVerifyEntityActions
-import network.marsys.smarthome.hub.integration.zigbee.helper.entity
+import network.marsys.smarthome.hub.integration.zigbee.helper.lightEntity
 import network.marsys.smarthome.hub.integration.zigbee.helper.withZigbeeIntegrationAdapter
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -57,7 +57,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
             withZigbeeIntegrationAdapter(
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -92,7 +92,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
             withZigbeeIntegrationAdapter(
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -127,7 +127,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
             withZigbeeIntegrationAdapter(
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -172,7 +172,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
     test(name = "Executing an off action should publish an off command") {
         runTest {
             withZigbeeIntegrationAdapter { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -215,7 +215,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
             withZigbeeIntegrationAdapter(
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -249,15 +249,15 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
     test(name = "Executing an action for a renamed device should use its current friendly name") {
         runTest {
             val query = FakeEntityQuery().apply {
-                register(entity())
+                register(lightEntity())
             }
 
             withZigbeeIntegrationAdapter(query = query) { client, adapter ->
-                client.receive(light(friendlyName = "light.kitchen"))
+                client.receive(lightJson(friendlyName = "light.kitchen"))
 
                 runCurrent()
 
-                client.receive(light(friendlyName = "light.living-room"))
+                client.receive(lightJson(friendlyName = "light.living-room"))
 
                 runCurrent()
 
@@ -292,18 +292,18 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         runTest {
             val dispatcher = FakeDispatchEntityAction()
             val query = FakeEntityQuery().apply {
-                register(entity())
+                register(lightEntity())
             }
 
             withZigbeeIntegrationAdapter(
                 query = query,
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light(supported = true))
+                client.receive(lightJson(supported = true))
 
                 runCurrent()
 
-                client.receive(light(supported = false))
+                client.receive(lightJson(supported = false))
 
                 runCurrent()
 
@@ -339,18 +339,18 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         runTest {
             val dispatcher = FakeDispatchEntityAction()
             val query = FakeEntityQuery().apply {
-                register(entity())
+                register(lightEntity())
             }
 
             withZigbeeIntegrationAdapter(
                 query = query,
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light(disabled = false))
+                client.receive(lightJson(disabled = false))
 
                 runCurrent()
 
-                client.receive(light(disabled = true))
+                client.receive(lightJson(disabled = true))
 
                 runCurrent()
 
@@ -386,18 +386,18 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
         runTest {
             val dispatcher = FakeDispatchEntityAction()
             val query = FakeEntityQuery().apply {
-                register(entity())
+                register(lightEntity())
             }
 
             withZigbeeIntegrationAdapter(
                 query = query,
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light(state = ZigbeeInterviewState.SUCCESSFUL))
+                client.receive(lightJson(state = ZigbeeInterviewState.SUCCESSFUL))
 
                 runCurrent()
 
-                client.receive(light(state = ZigbeeInterviewState.FAILED))
+                client.receive(lightJson(state = ZigbeeInterviewState.FAILED))
 
                 runCurrent()
 
@@ -436,7 +436,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
             withZigbeeIntegrationAdapter(
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -483,7 +483,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
             withZigbeeIntegrationAdapter(
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light(stateAccess = 5))
+                client.receive(lightJson(stateAccess = 5))
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -525,7 +525,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
             withZigbeeIntegrationAdapter(
                 dispatchEntityAction = dispatcher,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -567,7 +567,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
     test(name = "Failing to execute an action should not prevent subsequent actions") {
         runTest {
             withZigbeeIntegrationAdapter { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 expectThat(awaitItem())
                     .isA<EntityProvisioned>()
@@ -624,7 +624,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
             val query = FakeEntityQuery().apply {
                 register(
-                    entity = entity(
+                    entity = lightEntity(
                         state = Light.State.Known(
                             onOff = required(OnOff(current = false)),
                             brightness = optional(
@@ -648,7 +648,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 query = query,
                 verifyEntityActions = verifier,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 runCurrent()
                 expectNoEvents()
@@ -706,7 +706,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
             val query = FakeEntityQuery().apply {
                 register(
-                    entity = entity(
+                    entity = lightEntity(
                         state = Light.State.Known(
                             onOff = required(OnOff(current = true)),
                             brightness = optional(
@@ -730,7 +730,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 query = query,
                 verifyEntityActions = verifier,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 runCurrent()
                 expectNoEvents()
@@ -787,7 +787,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
 
             val query = FakeEntityQuery().apply {
                 register(
-                    entity = entity(
+                    entity = lightEntity(
                         state = Light.State.Known(
                             onOff = required(OnOff(current = false)),
                             brightness = optional(
@@ -824,7 +824,7 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                 verifyEntityActions = verifier,
                 clock = clock,
             ) { client, adapter ->
-                client.receive(light())
+                client.receive(lightJson())
 
                 runCurrent()
                 expectNoEvents()

@@ -15,7 +15,7 @@ import network.marsys.smarthome.domain.entity.Light
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.helper.brightness
-import network.marsys.smarthome.hub.integration.zigbee.helper.light
+import network.marsys.smarthome.hub.integration.zigbee.helper.lightDevice
 import network.marsys.smarthome.hub.integration.zigbee.helper.onOff
 
 val ZigbeeLightStateMapperTest by testSuite(
@@ -27,7 +27,7 @@ val ZigbeeLightStateMapperTest by testSuite(
             "brightness" to JsonPrimitive(127),
         )
 
-        expectThat(ZigbeeLightStateMapper.map(light(), state))
+        expectThat(ZigbeeLightStateMapper.map(lightDevice(), state))
             .isEqualTo(
                 Light.State.Known(
                     onOff = required(OnOff(current = true)),
@@ -42,7 +42,7 @@ val ZigbeeLightStateMapperTest by testSuite(
             "brightness" to JsonPrimitive(127),
         )
 
-        expectThat(ZigbeeLightStateMapper.map(light(), state))
+        expectThat(ZigbeeLightStateMapper.map(lightDevice(), state))
             .isEqualTo(
                 Light.State.Known(
                     onOff = required(OnOff(current = false)),
@@ -54,7 +54,7 @@ val ZigbeeLightStateMapperTest by testSuite(
     }
 
     test(name = "Mapping a non-dimmable light should return unsupported brightness") {
-        val device = light(
+        val device = lightDevice(
             features = listOf(onOff),
         )
 
@@ -76,7 +76,7 @@ val ZigbeeLightStateMapperTest by testSuite(
             "state" to JsonPrimitive("ON"),
         )
 
-        expectThat(ZigbeeLightStateMapper.map(light(), state))
+        expectThat(ZigbeeLightStateMapper.map(lightDevice(), state))
             .isEqualTo(
                 Light.State.Known(
                     onOff = required(OnOff(current = true)),
@@ -91,7 +91,7 @@ val ZigbeeLightStateMapperTest by testSuite(
             "brightness" to JsonPrimitive(255),
         )
 
-        expectThat(ZigbeeLightStateMapper.map(light(), state))
+        expectThat(ZigbeeLightStateMapper.map(lightDevice(), state))
             .isEqualTo(
                 Light.State.Known(
                     onOff = required(OnOff(current = true)),
@@ -105,12 +105,12 @@ val ZigbeeLightStateMapperTest by testSuite(
             "brightness" to JsonPrimitive(127),
         )
 
-        expectThat(ZigbeeLightStateMapper.map(light(), state))
+        expectThat(ZigbeeLightStateMapper.map(lightDevice(), state))
             .isNull()
     }
 
     test(name = "Mapping a light without an on-off feature should return null") {
-        val device = light(
+        val device = lightDevice(
             features = listOf(brightness),
         )
 
@@ -128,19 +128,19 @@ val ZigbeeLightStateMapperTest by testSuite(
             "state" to JsonPrimitive("INVALID"),
         )
 
-        expectThat(ZigbeeLightStateMapper.map(light(), state))
+        expectThat(ZigbeeLightStateMapper.map(lightDevice(), state))
             .isNull()
     }
 
     test(name = "Mapping a device without a definition should return null") {
-        val device = light().copy(definition = null)
+        val device = lightDevice().copy(definition = null)
 
         expectThat(ZigbeeLightStateMapper.map(device, emptyMap()))
             .isNull()
     }
 
     test(name = "Mapping a device without a light expose should return null") {
-        val device = light(
+        val device = lightDevice(
             exposes = listOf(brightness),
         )
 
@@ -154,7 +154,7 @@ val ZigbeeLightStateMapperTest by testSuite(
             features = listOf(onOff),
         )
 
-        val device = light(
+        val device = lightDevice(
             exposes = listOf(expose, expose.copy()),
         )
 
@@ -167,7 +167,7 @@ val ZigbeeLightStateMapperTest by testSuite(
     }
 
     test(name = "Mapping a light should use the configured feature properties") {
-        val device = light(
+        val device = lightDevice(
             features = listOf(
                 onOff.copy(property = "state_left"),
                 brightness.copy(property = "brightness_left"),
@@ -193,7 +193,7 @@ val ZigbeeLightStateMapperTest by testSuite(
     }
 
     test(name = "Mapping a light with additional exposes should ignore unrelated exposes") {
-        val device = light(
+        val device = lightDevice(
             exposes = listOf(
                 brightness.copy(
                     name = "power",
@@ -228,7 +228,7 @@ val ZigbeeLightStateMapperTest by testSuite(
     }
 
     test(name = "Mapping a device with an empty list of exposes should return null") {
-        val device = light(
+        val device = lightDevice(
             exposes = emptyList(),
         )
 
@@ -237,7 +237,7 @@ val ZigbeeLightStateMapperTest by testSuite(
     }
 
     test(name = "Mapping a device with an unrelated composite expose should return null") {
-        val device = light(
+        val device = lightDevice(
             exposes = listOf(
                 CompositeZigbeeDeviceCapability(
                     type = "switch",
@@ -257,7 +257,7 @@ val ZigbeeLightStateMapperTest by testSuite(
     testSuite(
         name = "Capability observation",
     ) {
-        val device = light()
+        val device = lightDevice()
 
         test(name = "All observed capabilities should be returned") {
             val state = mapOf(

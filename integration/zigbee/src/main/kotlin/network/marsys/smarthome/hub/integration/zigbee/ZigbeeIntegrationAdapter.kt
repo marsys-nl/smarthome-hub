@@ -14,6 +14,7 @@ import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.EntityNaming
 import network.marsys.smarthome.domain.entity.Light
+import network.marsys.smarthome.domain.entity.Thermostat
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
@@ -27,6 +28,7 @@ import network.marsys.smarthome.hub.feature.integration.application.IntegrationA
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationLifecycleController
 import network.marsys.smarthome.hub.feature.integration.application.comparison.EntityStateComparator
 import network.marsys.smarthome.hub.feature.integration.application.comparison.LightStateComparator
+import network.marsys.smarthome.hub.feature.integration.application.comparison.ThermostatStateComparator
 import network.marsys.smarthome.hub.feature.integration.application.ports.inbound.IntegrationActionExecutor
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
@@ -44,6 +46,7 @@ import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.ZigbeeEnt
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.ZigbeeEntityActionMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.action.ZigbeeLightActionMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeLightStateMapper
+import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeThermostatStateMapper
 import network.marsys.smarthome.hub.integration.zigbee.internal.stateHandlerFor
 import network.marsys.smarthome.hub.integration.zigbee.internal.stateRequestPayload
 import kotlin.time.Clock
@@ -79,6 +82,11 @@ class ZigbeeIntegrationAdapter(
             type = Light,
             mapper = ZigbeeLightStateMapper,
             comparator = LightStateComparator,
+        ),
+        stateHandlerFor(
+            type = Thermostat,
+            mapper = ZigbeeThermostatStateMapper,
+            comparator = ThermostatStateComparator,
         ),
     )
 
@@ -277,7 +285,8 @@ class ZigbeeIntegrationAdapter(
         type: Entity.Type<*>,
     ): EntityNaming =
         when {
-            device.friendlyName.startsWith("light.") ->
+            device.friendlyName.startsWith("light.") ||
+                device.friendlyName.startsWith("thermostat.") ->
                 type.naming(
                     key = TranslationKey(device.friendlyName),
                 )
@@ -347,15 +356,14 @@ class ZigbeeIntegrationAdapter(
         val type = entityRecognizer.recognize(device)
             ?: return null
 
-        val mapper = actionMappers.getValue(type)
-
-        val payload = mapper.map(device = device, action = action)
-            ?: return null
-
-        return DeviceCommand(
-            device = device,
-            payload = payload,
-        )
+        return actionMappers[type]
+            ?.map(device = device, action = action)
+            ?.let {
+                DeviceCommand(
+                    device = device,
+                    payload = it,
+                )
+            }
     }
 
     private fun deviceFor(identifier: EntityIdentifier): ZigbeeDevice? {

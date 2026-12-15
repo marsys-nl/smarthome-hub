@@ -6,12 +6,12 @@ import dev.nmarsman.expect.assertions.isEqualTo
 import dev.nmarsman.expect.assertions.isNull
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.findByTopic
-import network.marsys.smarthome.hub.integration.zigbee.helper.light
+import network.marsys.smarthome.hub.integration.zigbee.helper.lightDevice
 
 val ZigbeeDeviceStateTopicTest by testSuite(
     name = "Zigbee device state topic tests",
 ) {
-    val device = light()
+    val device = lightDevice()
         .copy(
             friendlyName = "light.kitchen",
         )

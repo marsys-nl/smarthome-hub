@@ -15,14 +15,14 @@ import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.integration.application.comparison.EntityStateComparator
 import network.marsys.smarthome.hub.feature.integration.application.comparison.LightStateComparator
-import network.marsys.smarthome.hub.integration.zigbee.helper.light
+import network.marsys.smarthome.hub.integration.zigbee.helper.lightDevice
 import network.marsys.smarthome.hub.integration.zigbee.internal.mapper.state.ZigbeeLightStateMapper
 
 val ZigbeeEntityStateHandlerTest by testSuite(
     name = "Zigbee entity state handler tests",
 ) {
     val identifier = EntityIdentifier("light.living-room")
-    val device = light()
+    val device = lightDevice()
 
     val knownState = Light.State.Known(
         onOff = required(OnOff(current = true)),

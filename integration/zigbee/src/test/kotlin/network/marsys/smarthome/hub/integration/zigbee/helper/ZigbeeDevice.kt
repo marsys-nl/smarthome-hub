@@ -1,9 +1,29 @@
 package network.marsys.smarthome.hub.integration.zigbee.helper
 
 import kotlinx.serialization.json.JsonPrimitive
+import network.marsys.smarthome.domain.TranslationKey
+import network.marsys.smarthome.domain.capability.Capability
+import network.marsys.smarthome.domain.capability.Capability.Companion.optional
+import network.marsys.smarthome.domain.capability.Capability.Companion.required
+import network.marsys.smarthome.domain.capability.Capability.Control
+import network.marsys.smarthome.domain.capability.Capability.Origin
+import network.marsys.smarthome.domain.capability.ChildLock
+import network.marsys.smarthome.domain.capability.MeasureTemperature
+import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.capability.ScheduledMode
+import network.marsys.smarthome.domain.capability.TargetTemperature
+import network.marsys.smarthome.domain.capability.ThermostatMode
+import network.marsys.smarthome.domain.capability.ThermostatMode.Mode
+import network.marsys.smarthome.domain.capability.ThermostatStatus
+import network.marsys.smarthome.domain.capability.WindowDetection
 import network.marsys.smarthome.domain.entity.EntityIdentifier
+import network.marsys.smarthome.domain.entity.EntityNaming
 import network.marsys.smarthome.domain.entity.Light
+import network.marsys.smarthome.domain.entity.Thermostat
+import network.marsys.smarthome.domain.entity.Thermostat.State.Known
+import network.marsys.smarthome.domain.entity.Thermostat.TemperatureType
 import network.marsys.smarthome.domain.entity.naming
+import network.marsys.smarthome.domain.unit.celsius
 import network.marsys.smarthome.hub.integration.zigbee.api.CompositeZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.GenericZigbeeDeviceCapability
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeCapabilityAccess
@@ -66,7 +86,7 @@ internal fun device(
     interviewState = state,
 )
 
-internal fun light(
+internal fun lightDevice(
     features: List<ZigbeeDeviceCapability> =
         listOf(onOff, brightness),
     exposes: List<ZigbeeDeviceCapability> =
@@ -80,11 +100,67 @@ internal fun light(
     exposes = exposes,
 )
 
-internal fun entity(
+internal fun lightEntity(
     ieeeAddress: String = "0x943469fffeb3c843",
     state: Light.State = Light.State.Unknown,
 ): Light = Light(
     identifier = EntityIdentifier("zigbee.$ieeeAddress"),
     naming = Light.naming(),
     state = state,
+)
+
+internal fun thermostatEntity(
+    ieeeAddress: String = "0xc09b9efffeadb91e",
+    state: Thermostat.State = Thermostat.State.Unknown,
+): Thermostat = Thermostat(
+    identifier = EntityIdentifier("zigbee.$ieeeAddress"),
+    naming = EntityNaming(
+        key = TranslationKey("thermostat.office"),
+    ),
+    state = state,
+)
+
+internal val thermostatState = Known(
+    onOff = required(
+        value = OnOff(current = true),
+        origin = Origin.Computed,
+    ),
+    mode = required(
+        value = ThermostatMode(
+            current = Mode.Heat,
+            control = Control.ReadOnly,
+            configuration = ThermostatMode.Configuration(
+                supported = setOf(Mode.Heat),
+            ),
+        ),
+        origin = Origin.Computed,
+    ),
+    status = required(
+        ThermostatStatus(
+            current = ThermostatStatus.Status.Idle,
+            control = Control.ReadOnly,
+        ),
+    ),
+    temperatures = Thermostat.Temperatures(
+        current = required(
+            MeasureTemperature(
+                current = 19.4.celsius,
+                context = TemperatureType.Current,
+            ),
+        ),
+        target = required(
+            TargetTemperature(
+                current = 18.celsius,
+                configuration = TargetTemperature.Configuration(
+                    range = 4.celsius..35.celsius,
+                ),
+            ),
+        ),
+    ),
+    scheduledMode = optional(
+        value = ScheduledMode(current = true),
+        origin = Origin.Computed,
+    ),
+    childLock = optional(ChildLock(current = false)),
+    windowDetection = optional(WindowDetection(current = true)),
 )
