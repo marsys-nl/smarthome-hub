@@ -2307,7 +2307,7 @@ internal fun unrecognizedJson(
     }
 """.trimIndent()
 
-private fun thermostatPayload(
+internal fun thermostatPayload(
     childLock: String? = "UNLOCK",
     openWindow: String? = "ON",
 ): String = buildJsonObject {

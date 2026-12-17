@@ -221,6 +221,7 @@ private suspend fun awaitEvent(
         }
     }
 }
+
 private class TestActionIntegrationAdapter(
     private val entity: EntityIdentifier,
     private val publisher: EntityEventPublisher,

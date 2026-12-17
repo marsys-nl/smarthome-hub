@@ -4,7 +4,9 @@ import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.Assertion
 import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.assertions.containsExactly
+import dev.nmarsman.expect.assertions.containsExactlyInAnyOrder
 import dev.nmarsman.expect.assertions.filter
+import dev.nmarsman.expect.assertions.hasSize
 import dev.nmarsman.expect.assertions.isA
 import dev.nmarsman.expect.assertions.isEmpty
 import dev.nmarsman.expect.assertions.isEqualTo
@@ -12,14 +14,18 @@ import dev.nmarsman.expect.assertions.single
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import network.marsys.smarthome.domain.capability.Brightness
 import network.marsys.smarthome.domain.capability.Capability.Companion.optional
 import network.marsys.smarthome.domain.capability.Capability.Companion.required
+import network.marsys.smarthome.domain.capability.ChildLock
 import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.capability.ScheduledMode
 import network.marsys.smarthome.domain.capability.TargetTemperature
+import network.marsys.smarthome.domain.capability.WindowDetection
 import network.marsys.smarthome.domain.entity.Entity
 import network.marsys.smarthome.domain.entity.EntityIdentifier
 import network.marsys.smarthome.domain.entity.Light
@@ -41,6 +47,8 @@ import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPub
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeVerifyEntityActions
 import network.marsys.smarthome.hub.integration.zigbee.helper.lightEntity
+import network.marsys.smarthome.hub.integration.zigbee.helper.thermostatEntity
+import network.marsys.smarthome.hub.integration.zigbee.helper.thermostatState
 import network.marsys.smarthome.hub.integration.zigbee.helper.withZigbeeIntegrationAdapter
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -871,6 +879,259 @@ val ZigbeeIntegrationAdapterEntityActionTest by testSuite(
                             receivedAt = instant,
                         ),
                     )
+            }
+        }
+    }
+
+    testSuite(
+        name = "Executing thermostat actions",
+    ) {
+        val identifier = EntityIdentifier("zigbee.0xc09b9efffeadb91e")
+
+        listOf(
+            OnOff.Toggle.Off(entity = identifier) to
+                buildJsonObject {
+                    put("system_mode", "off")
+                },
+
+            ScheduledMode.Toggle.On(entity = identifier) to
+                buildJsonObject {
+                    put("system_mode", "auto")
+                },
+
+            TargetTemperature.SetTargetTemperature(
+                entity = identifier,
+                temperature = 22.5.celsius,
+            ) to buildJsonObject {
+                put("occupied_heating_setpoint", 22.5)
+            },
+
+            ChildLock.Toggle.On(entity = identifier) to
+                buildJsonObject {
+                    put("child_lock", "LOCK")
+                },
+
+            WindowDetection.Toggle.Off(entity = identifier) to
+                buildJsonObject {
+                    put("open_window", "OFF")
+                },
+        ).forEach { (action, expected) ->
+            test(name = "Executing $action should publish the corresponding MQTT command") {
+                runTest {
+                    val dispatch = FakeDispatchEntityAction()
+
+                    val query = FakeEntityQuery().apply {
+                        register(
+                            entity = thermostatEntity(
+                                state = thermostatState,
+                            ),
+                        )
+                    }
+
+                    withZigbeeIntegrationAdapter(
+                        query = query,
+                        dispatchEntityAction = dispatch,
+                    ) { client, adapter ->
+                        client.receive(thermostatJson())
+
+                        runCurrent()
+                        expectNoEvents()
+
+                        val accepted = EntityActionAccepted(
+                            action = action,
+                            occurredAt = instant,
+                        )
+
+                        expectThat(adapter.execute(accepted))
+                            .isEqualTo(
+                                IntegrationActionExecutor.Result.Claimed,
+                            )
+
+                        expectThat(dispatch.requested)
+                            .containsExactly(accepted)
+
+                        expectThat(
+                            client.published.filter {
+                                it.topic == "zigbee2mqtt/thermostat.office/set"
+                            },
+                        ).single()
+                            .with(Message::payload) {
+                                get {
+                                    Json.parseToJsonElement(
+                                        string = decodeToString(),
+                                    )
+                                }.isEqualTo(expected)
+                            }
+
+                        runCurrent()
+                        expectNoEvents()
+                    }
+                }
+            }
+        }
+
+        test(name = "Executing an unsupported thermostat action should fail without dispatching") {
+            runTest {
+                val dispatch = FakeDispatchEntityAction()
+
+                val query = FakeEntityQuery().apply {
+                    register(
+                        entity = thermostatEntity(
+                            state = thermostatState,
+                        ),
+                    )
+                }
+
+                withZigbeeIntegrationAdapter(
+                    query = query,
+                    dispatchEntityAction = dispatch,
+                ) { client, adapter ->
+                    client.receive(thermostatJson())
+
+                    runCurrent()
+                    expectNoEvents()
+
+                    val accepted = EntityActionAccepted(
+                        action = Brightness.SetBrightness(
+                            entity = identifier,
+                            brightness = 50.percent,
+                        ),
+                        occurredAt = instant,
+                    )
+
+                    expectThat(adapter.execute(accepted))
+                        .isEqualTo(
+                            IntegrationActionExecutor.Result.Claimed,
+                        )
+
+                    expectThat(awaitItem())
+                        .isEqualTo(
+                            EntityActionFailed(
+                                accepted = accepted,
+                                occurredAt = instant,
+                            ),
+                        )
+
+                    expectThat(dispatch.requested)
+                        .isEmpty()
+
+                    expectThat(
+                        client.published.filter {
+                            it.topic.endsWith("/set")
+                        },
+                    ).isEmpty()
+
+                    runCurrent()
+                    expectNoEvents()
+                }
+            }
+        }
+
+        test(name = "Changing the target temperature should process the reported scheduled mode change independently") {
+            runTest {
+                val dispatch = FakeDispatchEntityAction()
+                val verifier = FakeVerifyEntityActions()
+
+                val query = FakeEntityQuery().apply {
+                    register(
+                        entity = thermostatEntity(
+                            state = thermostatState,
+                        ),
+                    )
+                }
+
+                withZigbeeIntegrationAdapter(
+                    query = query,
+                    dispatchEntityAction = dispatch,
+                    verifyEntityActions = verifier,
+                ) { client, adapter ->
+                    client.receive(thermostatJson())
+
+                    client.receive(
+                        topic = "zigbee2mqtt/thermostat.office",
+                        payload = thermostatPayload(),
+                    )
+
+                    runCurrent()
+                    expectNoEvents()
+
+                    val accepted = EntityActionAccepted(
+                        action = TargetTemperature.SetTargetTemperature(
+                            entity = identifier,
+                            temperature = 22.5.celsius,
+                        ),
+                        occurredAt = instant,
+                    )
+
+                    expectThat(adapter.execute(accepted))
+                        .isEqualTo(
+                            IntegrationActionExecutor.Result.Claimed,
+                        )
+
+                    expectThat(dispatch.requested)
+                        .containsExactly(accepted)
+
+                    runCurrent()
+                    expectNoEvents()
+
+                    // The device reports the requested temperature and
+                    // automatically switches from scheduled to manual mode.
+                    client.receive(
+                        topic = "zigbee2mqtt/thermostat.office",
+                        payload = """
+                            {
+                                "occupied_heating_setpoint": 22.5,
+                                "system_mode": "heat"
+                            }
+                        """.trimIndent(),
+                    )
+
+                    val targetTemperature =
+                        thermostatState.temperatures.target.value.copy(
+                            current = 22.5.celsius,
+                        )
+
+                    val scheduledMode = ScheduledMode(current = false)
+
+                    val events = listOf(
+                        awaitItem(),
+                        awaitItem(),
+                    )
+
+                    expectThat(events)
+                        .containsExactlyInAnyOrder(
+                            CapabilityUpdated(
+                                identifier = identifier,
+                                capability = targetTemperature,
+                                occurredAt = instant,
+                            ),
+                            CapabilityUpdated(
+                                identifier = identifier,
+                                capability = scheduledMode,
+                                occurredAt = instant,
+                            ),
+                        )
+
+                    runCurrent()
+                    expectNoEvents()
+
+                    expectThat(verifier.verifications)
+                        .hasSize(2)
+
+                    expectThat(
+                        verifier.verifications.last().capabilities.toSet(),
+                    ).isEqualTo(
+                        setOf(
+                            targetTemperature,
+                            scheduledMode,
+                            OnOff(current = true),
+                            thermostatState.mode.value,
+                        ),
+                    )
+
+                    expectThat(verifier.verifications.last().identifier)
+                        .isEqualTo(identifier)
+                }
             }
         }
     }
