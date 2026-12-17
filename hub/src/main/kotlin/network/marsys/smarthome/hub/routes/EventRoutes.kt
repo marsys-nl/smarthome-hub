@@ -52,7 +52,7 @@ fun Route.eventRoutes() {
                         data = json.encodeToString(
                             value = PlatformEventApiMapper.invoke(source = event),
                         ).also {
-                            logger.debug { "Sending serialized platform event: $it" }
+                            logger.info { "Sending serialized platform event: $it" }
                         },
                     ),
                 )
