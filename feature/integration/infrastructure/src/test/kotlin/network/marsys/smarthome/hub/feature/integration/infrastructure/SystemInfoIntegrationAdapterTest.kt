@@ -29,6 +29,7 @@ import oshi.SystemInfo
 import oshi.hardware.Baseboard
 import oshi.hardware.CentralProcessor
 import oshi.hardware.ComputerSystem
+import oshi.hardware.CpuStats
 import oshi.hardware.Display
 import oshi.hardware.Firmware
 import oshi.hardware.GlobalMemory
@@ -407,9 +408,12 @@ private class FakeBaseboard : Baseboard {
 
 private class FakeCentralProcessor(
     private val load: Double = 1.0,
+    private val stats: CpuStats = FakeCpuStats(),
 ) : CentralProcessor {
     override fun getProcessorIdentifier(): CentralProcessor.ProcessorIdentifier =
         CentralProcessor.ProcessorIdentifier("Vendor", "Name", "Family", "Model", "Stepping", "Identifier", true)
+
+    override fun createStatsSession(): CpuStats = stats
 
     override fun getMaxFreq(): Long = 2600
     override fun getCurrentFreq(): LongArray = longArrayOf()
@@ -438,6 +442,20 @@ private class FakeCentralProcessor(
     override fun getPhysicalPackageCount(): Int = 0
     override fun getContextSwitches(): Long = 0
     override fun getInterrupts(): Long = 0
+}
+
+private class FakeCpuStats : CpuStats {
+    override fun close() = Unit
+
+    override fun isClosed(): Boolean = true
+
+    override fun getSystemCpuLoadTicks(): LongArray = longArrayOf()
+    override fun getProcessorCpuLoadTicks(): Array<out LongArray> = arrayOf()
+
+    override fun getCurrentFreq(): LongArray = longArrayOf()
+
+    override fun getContextSwitches(): Long = 0L
+    override fun getInterrupts(): Long = 0L
 }
 
 private class FakeGlobalMemory(
