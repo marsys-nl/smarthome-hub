@@ -24,7 +24,7 @@ kotlin-serialization = "1.13.0"
 
 ktlint = "1.8.0"
 
-ktor = "3.6.2"
+ktor = "3.6.3"
 
 oshi = "7.9.0"
 
