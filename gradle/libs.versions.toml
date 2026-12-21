@@ -11,7 +11,7 @@ eclipse-paho-mqtt = "1.2.5"
 
 jvm-toolchain = "21"
 
-logback = "1.6.8"
+logback = "1.6.10"
 
 koin = "4.2.2"
 
