@@ -13,9 +13,14 @@ kotlin {
 dependencies {
     implementation(projects.feature.integration.application)
     implementation(projects.feature.integration.domain)
+    implementation(projects.infrastructure.mqtt)
 
     implementation(libs.kotlin.coroutines)
+    implementation(libs.kotlin.logging)
+
     implementation(libs.smarthome.domain)
+
+    testImplementation(testFixtures(projects.infrastructure.mqtt))
 
     testImplementation(libs.kotlin.expect.core)
     testImplementation(libs.test.balloon.core)

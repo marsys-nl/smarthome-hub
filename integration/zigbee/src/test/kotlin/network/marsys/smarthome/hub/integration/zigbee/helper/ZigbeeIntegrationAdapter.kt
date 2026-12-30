@@ -10,6 +10,7 @@ import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.Dis
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.VerifyEntityActions
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
+import network.marsys.smarthome.hub.infrastructure.mqtt.FakeMqttClient
 import network.marsys.smarthome.hub.integration.zigbee.ZigbeeIntegrationAdapter
 import kotlin.time.Clock
 import kotlin.time.Instant

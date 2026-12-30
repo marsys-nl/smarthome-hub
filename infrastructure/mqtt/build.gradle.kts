@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.test.balloon)
+
+    `java-test-fixtures`
 }
 
 group = "network.marsys.smarthome.hub.infrastructure.mqtt"
@@ -41,6 +43,8 @@ dependencies {
 
     testImplementation(libs.test.balloon.core)
     testImplementation(libs.test.containers)
+
+    testFixturesImplementation(libs.kotlin.coroutines)
 }
 
 tasks.register<Test>("integrationTest") {
