@@ -1,6 +1,7 @@
 import kotlinx.kover.gradle.plugin.dsl.AggregationType
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 import kotlinx.kover.gradle.plugin.dsl.GroupingEntityType
+import org.gradle.kotlin.dsl.add
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 
@@ -88,6 +89,9 @@ subprojects {
         extensions.configure<KotlinJvmProjectExtension> {
             compilerOptions {
                 jvmDefault.set(JvmDefaultMode.NO_COMPATIBILITY)
+
+                // Temporary workaround for Kotlin/kotlinx-kover#845.
+                freeCompilerArgs.add("-XXLanguage:-NoWhenBranchMatchedExceptionWithMessage")
             }
         }
     }
