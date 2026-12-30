@@ -29,9 +29,9 @@ dependencies {
 
     implementation(libs.smarthome.domain)
 
+    testImplementation(testFixtures(projects.infrastructure.mqtt))
+
     testImplementation(libs.kotlin.expect.core)
-
     testImplementation(libs.test.balloon.core)
-
     testImplementation(libs.turbine)
 }

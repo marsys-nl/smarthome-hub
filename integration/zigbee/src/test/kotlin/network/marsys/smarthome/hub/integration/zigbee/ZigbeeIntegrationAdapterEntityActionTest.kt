@@ -47,6 +47,7 @@ import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPub
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeVerifyEntityActions
 import network.marsys.smarthome.hub.integration.zigbee.helper.lightEntity
+import network.marsys.smarthome.hub.integration.zigbee.helper.receive
 import network.marsys.smarthome.hub.integration.zigbee.helper.thermostatEntity
 import network.marsys.smarthome.hub.integration.zigbee.helper.thermostatState
 import network.marsys.smarthome.hub.integration.zigbee.helper.withZigbeeIntegrationAdapter
