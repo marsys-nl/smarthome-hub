@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationAdapter
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationLifecycleController
@@ -18,6 +19,10 @@ class ShellyIntegrationAdapter(
     scope: CoroutineScope,
 ) : IntegrationAdapter {
     private val logger = KotlinLogging.logger { }
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+    }
 
     private val lifecycle = IntegrationLifecycleController(
         scope = scope,
