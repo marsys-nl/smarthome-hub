@@ -94,7 +94,6 @@ class ZigbeeIntegrationAdapter(
 
     private val lifecycle = IntegrationLifecycleController(
         scope = scope,
-        initialStatus = Integration.Status.Stopped,
         onStart = {
             deviceRegistry.clear()
             deviceStateRegistry.clear()
@@ -104,7 +103,6 @@ class ZigbeeIntegrationAdapter(
                     .collect { process(it) }
             }
         },
-        onStop = {},
     )
 
     override val status: StateFlow<Integration.Status> = lifecycle.status

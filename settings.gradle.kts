@@ -51,5 +51,6 @@ include(
     ":feature:platform:infrastructure",
     ":hub",
     ":infrastructure:mqtt",
+    ":integration:shelly",
     ":integration:zigbee",
 )
