@@ -36,6 +36,7 @@ import network.marsys.smarthome.hub.feature.integration.domain.Integration
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
 import network.marsys.smarthome.hub.infrastructure.mqtt.MqttClient
 import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
+import network.marsys.smarthome.hub.infrastructure.mqtt.messages
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDevice
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeDeviceState
 import network.marsys.smarthome.hub.integration.zigbee.internal.ZigbeeDeviceRegistry
@@ -100,6 +101,7 @@ class ZigbeeIntegrationAdapter(
 
             launch {
                 client.subscribe("${configuration.baseTopic}/#")
+                    .messages()
                     .collect { process(it) }
             }
         },

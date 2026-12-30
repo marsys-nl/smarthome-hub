@@ -9,34 +9,37 @@ internal class SubscriptionManager(
     private val registry: SubscriptionRegistry,
 ) {
     suspend fun run() {
-        val active = mutableSetOf<TopicFilter>()
+        try {
+            while (true) {
+                currentCoroutineContext()
+                    .ensureActive()
 
-        while (true) {
-            currentCoroutineContext()
-                .ensureActive()
+                val active = registry.active
+                val required = registry.required
+                    .first { it != active }
 
-            val required = registry.required
-                .first { it != active }
+                val added = required - active
 
-            val added = required - active
+                if (added.isNotEmpty()) {
+                    val filter = added.first()
 
-            if (added.isNotEmpty()) {
-                val filter = added.first()
-
-                try {
-                    executor.subscribe(filter)
-                    active.add(filter)
-                } catch (exception: SubscriptionException) {
-                    registry.reject(
-                        filter = filter,
-                        cause = exception,
-                    )
+                    try {
+                        executor.subscribe(filter)
+                        registry.confirm(filter)
+                    } catch (exception: SubscriptionException) {
+                        registry.reject(
+                            filter = filter,
+                            cause = exception,
+                        )
+                    }
+                } else {
+                    val filter = (active - required).first()
+                    registry.deactivate(filter)
+                    executor.unsubscribe(filter)
                 }
-            } else {
-                val filter = (active - required).first()
-                executor.unsubscribe(filter)
-                active.remove(filter)
             }
+        } finally {
+            registry.resetActiveFilters()
         }
     }
 }

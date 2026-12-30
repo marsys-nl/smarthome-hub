@@ -6,10 +6,12 @@ import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThat
 import dev.nmarsman.expect.api.expectThrows
 import dev.nmarsman.expect.assertions.isEqualTo
+import dev.nmarsman.expect.assertions.isTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
@@ -143,7 +145,7 @@ val MqttClientIntegrationTest by testSuite(
         }
     }
 
-    test(name = "Publishes message to broker and receives it on subscription") {
+    test(name = "Receives a message published when the subscription becomes ready") {
         runBlocking {
             withBroker { broker ->
                 MqttClient(
@@ -155,29 +157,25 @@ val MqttClientIntegrationTest by testSuite(
                     val topic = "home/living-room/temperature"
                     val payload = "22.5".toByteArray()
 
-                    val collector = launch {
+                    val message = withTimeout(10.seconds) {
                         client.subscribe(topic)
-                            .collect()
-                    }
-
-                    try {
-                        withTimeout(10.seconds) {
-                            client.state.first {
-                                it == ConnectionState.Connected
-                            }
-                        }
-
-                        client.publish(topic, payload)
-
-                        withTimeout(10.seconds) {
-                            client.subscribe(topic)
-                                .first { message ->
-                                    message.payload.contentEquals(payload)
+                            .onEach { event ->
+                                if (event is SubscriptionEvent.Ready) {
+                                    client.publish(
+                                        topic = topic,
+                                        payload = payload,
+                                    )
                                 }
-                        }
-                    } finally {
-                        collector.cancelAndJoin()
+                            }
+                            .messages()
+                            .first()
                     }
+
+                    expectThat(message.topic)
+                        .isEqualTo(topic)
+
+                    expectThat(message.payload.contentEquals(payload))
+                        .isTrue()
                 }
             }
         }

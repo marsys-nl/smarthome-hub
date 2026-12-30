@@ -24,13 +24,14 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
+import network.marsys.smarthome.hub.infrastructure.mqtt.SubscriptionEvent
 
 @OptIn(ExperimentalCoroutinesApi::class)
 val SubscriptionRegistryTest by testSuite(
     name = "Subscription registry tests",
 ) {
     testSuite(
-        name = "Subcription registration",
+        name = "Subscription registration",
     ) {
         test(name = "Initially has no required filters") {
             val registry = SubscriptionRegistry()
@@ -195,6 +196,8 @@ val SubscriptionRegistryTest by testSuite(
                 registry.dispatch(message)
 
                 expectThat(result.await())
+                    .isA<SubscriptionEvent.Received>()
+                    .get(SubscriptionEvent.Received::message)
                     .isEqualTo(message)
 
                 expectThat(registry.required.value)
@@ -306,6 +309,113 @@ val SubscriptionRegistryTest by testSuite(
                 collector.cancelAndJoin()
             }
         }
+
+        test(name = "Deactivating a filter preserves other active filters") {
+            val registry = SubscriptionRegistry()
+            val home = TopicFilter("home/#")
+            val office = TopicFilter("office/#")
+
+            registry.confirm(home)
+            registry.confirm(office)
+
+            expectThat(registry.active)
+                .isEqualTo(setOf(home, office))
+
+            registry.deactivate(home)
+
+            expectThat(registry.active)
+                .isEqualTo(setOf(office))
+        }
+
+        test(name = "Emits ready once when all filters of each collector are active") {
+            runTest {
+                val registry = SubscriptionRegistry()
+                val light = TopicFilter("home/light")
+                val temperature = TopicFilter("home/temperature")
+
+                val first = mutableListOf<SubscriptionEvent>()
+                val second = mutableListOf<SubscriptionEvent>()
+
+                backgroundScope.launch {
+                    registry.subscribe(setOf(light))
+                        .collect { first.add(it) }
+                }
+
+                backgroundScope.launch {
+                    registry.subscribe(setOf(light, temperature))
+                        .collect { second.add(it) }
+                }
+
+                runCurrent()
+
+                registry.confirm(light)
+                runCurrent()
+
+                expectThat(first)
+                    .containsExactly(listOf(SubscriptionEvent.Ready))
+
+                expectThat(second)
+                    .isEmpty()
+
+                registry.confirm(temperature)
+                registry.confirm(temperature)
+                runCurrent()
+
+                expectThat(first)
+                    .containsExactly(listOf(SubscriptionEvent.Ready))
+
+                expectThat(second)
+                    .containsExactly(listOf(SubscriptionEvent.Ready))
+            }
+        }
+
+        test(name = "Notifies late collectors immediately and all collectors after reconnect") {
+            runTest {
+                val registry = SubscriptionRegistry()
+                val filter = TopicFilter("home/light")
+
+                val first = mutableListOf<SubscriptionEvent>()
+                val second = mutableListOf<SubscriptionEvent>()
+
+                backgroundScope.launch {
+                    registry.subscribe(setOf(filter))
+                        .collect { first.add(it) }
+                }
+
+                runCurrent()
+
+                registry.confirm(filter)
+                runCurrent()
+
+                backgroundScope.launch {
+                    registry.subscribe(setOf(filter))
+                        .collect { second.add(it) }
+                }
+
+                runCurrent()
+
+                expectThat(first)
+                    .containsExactly(listOf(SubscriptionEvent.Ready))
+
+                expectThat(second)
+                    .containsExactly(listOf(SubscriptionEvent.Ready))
+
+                registry.resetActiveFilters()
+                registry.confirm(filter)
+                runCurrent()
+
+                val expected = listOf(
+                    SubscriptionEvent.Ready,
+                    SubscriptionEvent.Ready,
+                )
+
+                expectThat(first)
+                    .containsExactly(expected)
+
+                expectThat(second)
+                    .containsExactly(expected)
+            }
+        }
     }
 
     testSuite(
@@ -329,8 +439,8 @@ val SubscriptionRegistryTest by testSuite(
             runTest {
                 val registry = SubscriptionRegistry()
 
-                val matching = mutableListOf<Message>()
-                val nonMatching = mutableListOf<Message>()
+                val matching = mutableListOf<SubscriptionEvent>()
+                val nonMatching = mutableListOf<SubscriptionEvent>()
 
                 backgroundScope.launch {
                     registry.subscribe(setOf(TopicFilter("home/#")))
@@ -354,7 +464,7 @@ val SubscriptionRegistryTest by testSuite(
                 runCurrent()
 
                 expectThat(matching)
-                    .containsExactly(listOf(message))
+                    .containsExactly(listOf(SubscriptionEvent.Received(message)))
 
                 expectThat(nonMatching)
                     .isEmpty()
@@ -365,8 +475,8 @@ val SubscriptionRegistryTest by testSuite(
             runTest {
                 val registry = SubscriptionRegistry()
 
-                val first = mutableListOf<Message>()
-                val second = mutableListOf<Message>()
+                val first = mutableListOf<SubscriptionEvent>()
+                val second = mutableListOf<SubscriptionEvent>()
 
                 val filters = setOf(TopicFilter("home/light"))
 
@@ -392,17 +502,17 @@ val SubscriptionRegistryTest by testSuite(
                 runCurrent()
 
                 expectThat(first)
-                    .containsExactly(listOf(message))
+                    .containsExactly(listOf(SubscriptionEvent.Received(message)))
 
                 expectThat(second)
-                    .containsExactly(listOf(message))
+                    .containsExactly(listOf(SubscriptionEvent.Received(message)))
             }
         }
 
         test(name = "Dispatches message only once for overlapping filters") {
             runTest {
                 val registry = SubscriptionRegistry()
-                val received = mutableListOf<Message>()
+                val received = mutableListOf<SubscriptionEvent>()
 
                 backgroundScope.launch {
                     registry.subscribe(
@@ -426,14 +536,14 @@ val SubscriptionRegistryTest by testSuite(
                 runCurrent()
 
                 expectThat(received)
-                    .containsExactly(listOf(message))
+                    .containsExactly(listOf(SubscriptionEvent.Received(message)))
             }
         }
 
         test(name = "Preserves sequential message order") {
             runTest {
                 val registry = SubscriptionRegistry()
-                val received = mutableListOf<Message>()
+                val received = mutableListOf<SubscriptionEvent>()
 
                 backgroundScope.launch {
                     registry.subscribe(setOf(TopicFilter("home/#")))
@@ -453,14 +563,14 @@ val SubscriptionRegistryTest by testSuite(
                 runCurrent()
 
                 expectThat(received)
-                    .containsExactly(messages)
+                    .containsExactly(messages.map { SubscriptionEvent.Received(it) })
             }
         }
 
         test(name = "Does not dispatch to cancelled collectors") {
             runTest {
                 val registry = SubscriptionRegistry()
-                val received = mutableListOf<Message>()
+                val received = mutableListOf<SubscriptionEvent>()
 
                 val collector = launch {
                     registry.subscribe(setOf(TopicFilter("home/#")))
@@ -490,14 +600,14 @@ val SubscriptionRegistryTest by testSuite(
                 runCurrent()
 
                 expectThat(received)
-                    .containsExactly(listOf(first))
+                    .containsExactly(listOf(SubscriptionEvent.Received(first)))
             }
         }
 
         test(name = "Does not replay previously dispatched messages") {
             runTest {
                 val registry = SubscriptionRegistry()
-                val received = mutableListOf<Message>()
+                val received = mutableListOf<SubscriptionEvent>()
 
                 registry.dispatch(
                     Message(
@@ -526,7 +636,7 @@ val SubscriptionRegistryTest by testSuite(
                 runCurrent()
 
                 expectThat(received)
-                    .containsExactly(listOf(message))
+                    .containsExactly(listOf(SubscriptionEvent.Received(message)))
             }
         }
     }
@@ -586,7 +696,7 @@ val SubscriptionRegistryTest by testSuite(
                     val registry = SubscriptionRegistry()
                     val release = CompletableDeferred<Unit>()
 
-                    val received = mutableListOf<Message>()
+                    val received = mutableListOf<SubscriptionEvent>()
                     val filter = TopicFilter("home/light")
 
                     val slow = async {
@@ -626,7 +736,7 @@ val SubscriptionRegistryTest by testSuite(
                         .hasMessage("MQTT subscription buffer is full.")
 
                     expectThat(received)
-                        .containsExactly(messages)
+                        .containsExactly(messages.map { SubscriptionEvent.Received(it) })
 
                     expectThat(registry.required.value)
                         .isEqualTo(setOf(filter))
@@ -748,7 +858,7 @@ val SubscriptionRegistryTest by testSuite(
                     val light = TopicFilter("home/light")
                     val temperature = TopicFilter("home/temperature")
 
-                    val received = mutableListOf<Message>()
+                    val received = mutableListOf<SubscriptionEvent>()
 
                     val rejected = async {
                         registry.subscribe(setOf(light, temperature))
@@ -784,7 +894,7 @@ val SubscriptionRegistryTest by testSuite(
                     runCurrent()
 
                     expectThat(received)
-                        .containsExactly(listOf(message))
+                        .containsExactly(listOf(SubscriptionEvent.Received(message)))
 
                     expectThat(remaining.isActive)
                         .isTrue()

@@ -17,9 +17,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import network.marsys.smarthome.hub.infrastructure.mqtt.ConnectionState
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
+import network.marsys.smarthome.hub.infrastructure.mqtt.SubscriptionEvent
 import network.marsys.smarthome.hub.infrastructure.mqtt.internal.helper.ConnectableFakeMqttAsyncClient
 import network.marsys.smarthome.hub.infrastructure.mqtt.internal.helper.FakeMqttAsyncClient
 import network.marsys.smarthome.hub.infrastructure.mqtt.internal.helper.withDisconnectedClient
+import network.marsys.smarthome.hub.infrastructure.mqtt.messages
 import org.eclipse.paho.mqttv5.client.MqttCallback
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions
 import org.eclipse.paho.mqttv5.common.MqttMessage
@@ -211,7 +213,9 @@ val PahoMqttClientTest by testSuite(
                 val payload = "Hello world".encodeToByteArray()
 
                 val received = async {
-                    mqtt.subscribe("test/#").first()
+                    mqtt.subscribe("test/#")
+                        .messages()
+                        .first()
                 }
 
                 runCurrent()

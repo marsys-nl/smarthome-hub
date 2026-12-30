@@ -254,11 +254,17 @@ val SubscriptionManagerTest by testSuite(
             expectThat(executor.subscriptions)
                 .isEmpty()
 
+            expectThat(registry.active)
+                .isEmpty()
+
             completed.complete(Unit)
             runCurrent()
 
             expectThat(executor.subscriptions)
                 .isEqualTo(listOf(light, temperature))
+
+            expectThat(registry.active)
+                .isEqualTo(setOf(light, temperature))
 
             first.cancelAndJoin()
             second.cancelAndJoin()
@@ -337,7 +343,13 @@ val SubscriptionManagerTest by testSuite(
             expectThat(executor.subscriptions)
                 .isEqualTo(listOf(filter))
 
+            expectThat(registry.active)
+                .isEqualTo(setOf(filter))
+
             first.cancelAndJoin()
+
+            expectThat(registry.active)
+                .isEmpty()
 
             expectThat(registry.required.value)
                 .isEqualTo(setOf(filter))
@@ -353,6 +365,9 @@ val SubscriptionManagerTest by testSuite(
 
             expectThat(executor.subscriptions)
                 .isEqualTo(listOf(filter, filter))
+
+            expectThat(registry.active)
+                .isEqualTo(setOf(filter))
 
             second.cancelAndJoin()
             collector.cancelAndJoin()

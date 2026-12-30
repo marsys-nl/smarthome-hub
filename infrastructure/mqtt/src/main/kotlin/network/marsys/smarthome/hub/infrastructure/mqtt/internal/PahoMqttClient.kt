@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import network.marsys.smarthome.hub.infrastructure.mqtt.ConnectionState
 import network.marsys.smarthome.hub.infrastructure.mqtt.ManagedMqttClient
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
+import network.marsys.smarthome.hub.infrastructure.mqtt.SubscriptionEvent
+import network.marsys.smarthome.hub.infrastructure.mqtt.messages
 import org.eclipse.paho.mqttv5.client.IMqttAsyncClient
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions
 
@@ -111,7 +113,7 @@ internal class PahoMqttClient(
         }
     }
 
-    override fun subscribe(vararg filters: String): Flow<Message> {
+    override fun subscribe(vararg filters: String): Flow<SubscriptionEvent> {
         val subscription = subscriptionRegistry.subscribe(
             filters = filters
                 .map(::TopicFilter)
