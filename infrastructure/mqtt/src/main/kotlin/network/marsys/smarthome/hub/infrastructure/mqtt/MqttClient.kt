@@ -39,5 +39,5 @@ interface MqttClient {
 
     suspend fun publish(topic: String, payload: ByteArray)
 
-    fun subscribe(vararg filters: String): Flow<Message>
+    fun subscribe(vararg filters: String): Flow<SubscriptionEvent>
 }
