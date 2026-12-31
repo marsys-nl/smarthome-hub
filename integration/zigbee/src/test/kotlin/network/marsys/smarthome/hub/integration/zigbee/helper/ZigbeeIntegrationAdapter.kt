@@ -9,6 +9,8 @@ import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.DispatchEntityAction
 import network.marsys.smarthome.hub.feature.entity.application.ports.inbound.VerifyEntityActions
 import network.marsys.smarthome.hub.feature.entity.domain.event.Event
+import network.marsys.smarthome.hub.feature.integration.application.FakeEntityEventPublisher
+import network.marsys.smarthome.hub.feature.integration.application.FakeEntityQuery
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
 import network.marsys.smarthome.hub.infrastructure.mqtt.FakeMqttClient
 import network.marsys.smarthome.hub.integration.zigbee.ZigbeeIntegrationAdapter

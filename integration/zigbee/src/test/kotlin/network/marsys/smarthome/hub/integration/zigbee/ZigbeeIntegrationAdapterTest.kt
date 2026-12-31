@@ -38,12 +38,12 @@ import network.marsys.smarthome.domain.unit.percent
 import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
+import network.marsys.smarthome.hub.feature.integration.application.FakeEntityEventPublisher
+import network.marsys.smarthome.hub.feature.integration.application.FakeEntityQuery
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.infrastructure.mqtt.Message
 import network.marsys.smarthome.hub.infrastructure.mqtt.PublishException
 import network.marsys.smarthome.hub.integration.zigbee.api.ZigbeeInterviewState
-import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityEventPublisher
-import network.marsys.smarthome.hub.integration.zigbee.helper.FakeEntityQuery
 import network.marsys.smarthome.hub.integration.zigbee.helper.FakeVerifyEntityActions
 import network.marsys.smarthome.hub.integration.zigbee.helper.lightEntity
 import network.marsys.smarthome.hub.integration.zigbee.helper.receive

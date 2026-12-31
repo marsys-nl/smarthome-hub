@@ -12,6 +12,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(projects.feature.entity.domain)
     implementation(projects.feature.integration.application)
     implementation(projects.feature.integration.domain)
     implementation(projects.infrastructure.mqtt)
@@ -23,6 +24,7 @@ dependencies {
 
     implementation(libs.smarthome.domain)
 
+    testImplementation(testFixtures(projects.feature.integration.application))
     testImplementation(testFixtures(projects.infrastructure.mqtt))
 
     testImplementation(libs.kotlin.expect.core)
