@@ -2,8 +2,8 @@ package network.marsys.smarthome.hub.integration.shelly.internal
 
 import de.infix.testBalloon.framework.core.testSuite
 import dev.nmarsman.expect.api.expectThat
-import dev.nmarsman.expect.assertions.containsExactly
-import dev.nmarsman.expect.assertions.isEmpty
+import dev.nmarsman.expect.assertions.isEqualTo
+import dev.nmarsman.expect.assertions.isNull
 import network.marsys.smarthome.domain.entity.SmartPlug
 import network.marsys.smarthome.hub.integration.shelly.api.ShellyDevice
 
@@ -12,30 +12,35 @@ val ShellyEntityRecognizerTest by testSuite(
 ) {
     val recognizer = ShellyEntityRecognizer()
 
-    test(name = "Recognizes a Shelly Plug S with a custom MQTT ID") {
-        val device = ShellyDevice(
-            id = "woonkamer",
-            model = "SHPLG-S",
-            mac = "E098069DD816",
-        )
+    val plug = ShellyDevice(
+        id = "shellyplug-s-9DD816",
+        model = "SHPLG-S",
+        mac = "E098069DD816",
+    )
 
-        expectThat(recognizer.recognize(device))
-            .containsExactly(
-                ShellyEntityDefinition(
-                    component = "relay:0",
-                    type = SmartPlug,
-                ),
-            )
+    test(name = "Recognizes a smart plug") {
+        expectThat(recognizer.recognize(device = plug))
+            .isEqualTo(SmartPlug)
     }
 
-    test(name = "Does not recognize an unknown model by its MQTT ID") {
-        val device = ShellyDevice(
-            id = "shellyplug-s-9DCC3F",
-            model = "UNKNOWN",
-            mac = "E098069DCC3F",
-        )
+    test(name = "Recognizes a smart plug with a custom identifier") {
+        val renamed = plug.copy(id = "woonkamer")
 
-        expectThat(recognizer.recognize(device))
-            .isEmpty()
+        expectThat(recognizer.recognize(device = renamed))
+            .isEqualTo(SmartPlug)
+    }
+
+    test(name = "Does not recognize an unknown model even with a smart plug identifier") {
+        val unknown = plug.copy(model = "UNKNOWN")
+
+        expectThat(recognizer.recognize(device = unknown))
+            .isNull()
+    }
+
+    test(name = "Does not recognize a device without a model even with a smart plug identifier") {
+        val device = plug.copy(model = null)
+
+        expectThat(recognizer.recognize(device = device))
+            .isNull()
     }
 }

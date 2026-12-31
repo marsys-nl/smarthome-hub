@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.test.balloon)
+
+    `java-test-fixtures`
 }
 
 group = "network.marsys.smarthome.hub.feature.integration.application"
@@ -25,8 +27,10 @@ dependencies {
     implementation(libs.smarthome.domain)
 
     testImplementation(libs.kotlin.expect.core)
-
     testImplementation(libs.test.balloon.core)
-
     testImplementation(libs.turbine)
+
+    testFixturesImplementation(projects.feature.entity.domain)
+    testFixturesImplementation(libs.kotlin.coroutines)
+    testFixturesImplementation(libs.smarthome.domain)
 }
