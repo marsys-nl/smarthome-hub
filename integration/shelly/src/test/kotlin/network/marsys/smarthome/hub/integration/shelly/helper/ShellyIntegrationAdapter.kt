@@ -40,7 +40,7 @@ internal suspend fun TestScope.withShellyIntegrationAdapter(
             adapter.start()
 
             expectThat(client.subscription.await())
-                .containsExactly("shellies/announce")
+                .containsExactly("shellies/#")
 
             block.invoke(this, client, adapter)
         } finally {

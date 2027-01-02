@@ -6,11 +6,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import network.marsys.smarthome.domain.capability.Capability.Companion.required
+import network.marsys.smarthome.domain.capability.OnOff
+import network.marsys.smarthome.domain.entity.Entity
+import network.marsys.smarthome.domain.entity.SmartPlug
 import network.marsys.smarthome.domain.entity.naming
 import network.marsys.smarthome.domain.identifiers.IntegrationIdentifier
+import network.marsys.smarthome.hub.feature.entity.domain.event.CapabilityUpdated
+import network.marsys.smarthome.hub.feature.entity.domain.event.EntityDiscovered
 import network.marsys.smarthome.hub.feature.entity.domain.event.EntityProvisioned
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationAdapter
 import network.marsys.smarthome.hub.feature.integration.application.IntegrationLifecycleController
+import network.marsys.smarthome.hub.feature.integration.application.comparison.EntityStateComparator
+import network.marsys.smarthome.hub.feature.integration.application.comparison.SmartPlugStateComparator
+import network.marsys.smarthome.hub.feature.integration.application.comparison.compareState
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityEventPublisher
 import network.marsys.smarthome.hub.feature.integration.application.ports.outbound.EntityQuery
 import network.marsys.smarthome.hub.feature.integration.domain.Integration
@@ -45,7 +54,7 @@ class ShellyIntegrationAdapter(
             registry.clear()
 
             launch {
-                client.subscribe("${configuration.baseTopic}/announce")
+                client.subscribe("${configuration.baseTopic}/#")
                     .collect { event ->
                         when (event) {
                             SubscriptionEvent.Ready ->
@@ -85,6 +94,16 @@ class ShellyIntegrationAdapter(
     }
 
     private suspend fun process(message: Message) {
+        when (message.topic) {
+            "${configuration.baseTopic}/announce" ->
+                processAnnouncement(message = message)
+
+            else ->
+                processDeviceMessage(message = message)
+        }
+    }
+
+    private suspend fun processAnnouncement(message: Message) {
         val device = try {
             json.decodeFromString<ShellyDevice>(message.payload.decodeToString())
         } catch (exception: SerializationException) {
@@ -111,6 +130,64 @@ class ShellyIntegrationAdapter(
                 type = type,
                 naming = type.naming(),
                 occurredAt = clock.now(),
+            ),
+        )
+    }
+
+    private suspend fun processDeviceMessage(message: Message) {
+        val device = registry.findByTopic(topic = message.topic, base = configuration.baseTopic)
+            ?: return
+
+        val identifier = entityIdentifierMapper.from(device = device)
+        val entity = query.findByIdentifier(identifier = identifier)
+            ?: return
+
+        val comparison = when (message.topic) {
+            "${configuration.baseTopic}/${device.id}/relay/0" ->
+                processRelayState(entity = entity, message = message)
+
+            else -> return
+        }
+
+        val occurredAt = clock.now()
+
+        when (val comparison = comparison ?: return) {
+            is EntityStateComparator.Result.DiscoveryRequired ->
+                publisher.publish(
+                    event = EntityDiscovered(
+                        identifier = identifier,
+                        state = comparison.state,
+                        occurredAt = occurredAt,
+                    ),
+                )
+
+            is EntityStateComparator.Result.CapabilitiesChanged ->
+                comparison.capabilities
+                    .forEach { capability ->
+                        publisher.publish(
+                            event = CapabilityUpdated(
+                                identifier = identifier,
+                                capability = capability,
+                                occurredAt = occurredAt,
+                            ),
+                        )
+                    }
+
+            is EntityStateComparator.Result.Unchanged -> Unit
+        }
+    }
+
+    private fun processRelayState(entity: Entity, message: Message): EntityStateComparator.Result? {
+        val current = when (message.payload.decodeToString()) {
+            "on" -> true
+            "off" -> false
+            else -> return null
+        }
+
+        return SmartPlugStateComparator.compareState(
+            current = entity.state,
+            received = SmartPlug.State.Known(
+                onOff = required(OnOff(current = current)),
             ),
         )
     }
